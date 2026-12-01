@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+// ponytail: helpers for screens not yet moved to features/ (W-2..W-4); deleted in W-5.
+import { useCallback, useEffect, useState } from 'react'
+import { router } from '@/app/router'
 import { api } from './api'
 
-// ponytail: polling; switch to SSE when CLIs stream partial output.
-/** Fetches `path`, then again every `ms` (0 = once). `ms` may depend on the data just
- *  fetched, so polling stops and restarts on what the server says, never on stale state.
- *  Pass a stable `ms` (a number or a module-level function). */
+/** Fetches `path`, then again every `ms` (0 = once). `ms` may depend on the data. */
 export function usePoll<T>(path: string | null, ms: number | ((data: T | undefined) => number)): [T | undefined, () => void] {
   const [data, setData] = useState<T>()
   const [tick, setTick] = useState(0)
@@ -33,16 +32,6 @@ export function usePoll<T>(path: string | null, ms: number | ((data: T | undefin
   return [data, reload]
 }
 
-// ponytail: pushState router for 3 screens; react-router once routes nest.
-const subscribe = (cb: () => void) => {
-  addEventListener('popstate', cb)
-  return () => removeEventListener('popstate', cb)
-}
-export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname)
+export const navigate = (to: string) => router.navigate(to)
 
-export function navigate(to: string) {
-  history.pushState(null, '', to)
-  dispatchEvent(new PopStateEvent('popstate'))
-}
-
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+export { errorText } from './lib/api'

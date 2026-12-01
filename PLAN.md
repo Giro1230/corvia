@@ -271,15 +271,7 @@ local-project/
 │       ├── orchestrator.rs   # 상태 머신 · 큐
 │       ├── billing.rs        # 기본 꺼짐 (feature flag)
 │       └── db.rs
-└── web/            (AGPL)    # React + Vite + TS
-    └── src/pages/
-        ├── Office.tsx        # 팀 현황 · 현재 작업
-        ├── Board.tsx         # 작업 보드 (칸반)
-        ├── TaskDetail.tsx    # 실시간 타임라인 · diff
-        ├── Inbox.tsx
-        ├── Projects.tsx
-        ├── Team.tsx          # 에이전트 · 스킬 배정
-        └── Settings.tsx      # 러너 · CLI · 결제
+└── web/            (AGPL)    # React + Vite + TS — 구조는 4.8
 ```
 
 ### 4.6 기술 스택
@@ -305,6 +297,77 @@ local-project/
 | R→S | `event {run_id, kind: plan · step_start · step_done · error · done, data}` |
 | S→R | `apply {run_id, mode: merge · pr}` / `cancel {run_id}` |
 | 양방향 | `ping` / `pong` (30초) |
+
+### 4.8 웹 아키텍처 (2026-12-02 재구성)
+
+MVP 웹은 화면 파일 몇 개에 직접 만든 폴링 · 라우터 · CSS로 빠르게 만들었다. 화면이 7개로 늘어 다음 구조로 다시 짠다.
+
+**스택**
+
+| 영역 | 선택 | 대신한 것 |
+|---|---|---|
+| 스타일 | Tailwind CSS v4 (`@tailwindcss/vite`) | 손으로 쓴 `index.css` 270줄 |
+| 컴포넌트 | shadcn/ui (Radix 기반, 소스를 `components/ui`에 복사해 직접 소유) + lucide 아이콘 | 기본 HTML 컨트롤, `confirm()` |
+| 알림 | sonner (토스트) | 화면마다 흩어진 에러 문단 |
+| 라우팅 | React Router v8 (data mode, 화면별 lazy 로딩) | `pushState` 직접 구현 |
+| 서버 상태 | TanStack Query v5 (폴링 = `refetchInterval`, 변경 후 `invalidateQueries`) | `usePoll` + `reload()` 전달 |
+| 글꼴 | Pretendard Variable (자체 호스팅, CSP `'self'` 그대로) | 시스템 글꼴 |
+
+**폴더**
+
+```
+web/src/
+├── main.tsx                 # QueryClient · Router 프로바이더
+├── app/
+│   ├── router.tsx           # 라우트 표 (화면은 lazy)
+│   ├── RequireAuth.tsx      # /me 확인 → 없으면 /login · /setup
+│   ├── Layout.tsx           # 사이드바 내비 + 본문 (모바일은 상단바 + 시트)
+│   └── workspace.ts         # useWorkspace(): 지금 워크스페이스 · 오피스 선택
+├── features/                # 화면 단위. 각 폴더 = api.ts(쿼리 · 뮤테이션 훅) + 컴포넌트
+│   ├── auth/                # 첫 설정 · 로그인
+│   ├── tasks/               # 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영)
+│   ├── inbox/  board/  office/
+│   ├── team/                # 에이전트 편집 + 오피스 관리
+│   ├── skills/
+│   └── settings/            # 러너 · 프로젝트
+├── components/
+│   ├── ui/                  # shadcn 컴포넌트 (생성 후 필요한 만큼 수정)
+│   └── …                    # 여러 화면이 쓰는 것: StatusBadge, Markdown, EmptyState, Confirm
+├── lib/
+│   ├── api.ts               # fetch 래퍼 · ApiError
+│   ├── query.ts             # QueryClient · useApi(경로) · useSend · invalidate (401 → 로그인 확인)
+│   ├── types.ts             # 서버 응답 타입
+│   └── utils.ts             # cn() · 시간 표시
+└── styles.css               # Tailwind + 디자인 토큰
+```
+
+**규칙**
+- 쿼리 키 = API 경로를 나눈 것 (`/w/1/tasks/2` → `['w','1','tasks','2']`). 그래서 `/w/1/tasks`를 무효화하면 목록과 그 아래 작업 상세가 모두 새로 고쳐진다. 키 목록을 따로 관리하지 않는다.
+- 서버 데이터는 TanStack Query로만 읽고 쓴다. 컴포넌트끼리 `reload` 함수를 넘기지 않는다. 변경 후에는 관련 키를 무효화하면 목록 · 수신함 배지 · 보드가 함께 바뀐다.
+- 폴링 간격은 데이터에 따라 정한다: 실행 중 작업 1초, 대기 1.5초, 끝난 작업은 멈춤 (`refetchInterval: (q) => …`). 탭이 숨겨지면 TanStack Query가 알아서 멈춘다.
+- 화면 상태 중 URL에 둘 수 있는 것은 URL에 둔다 (선택한 작업 · 팀원 · 스킬 · 지난 실행 `?run=`).
+- 되돌릴 수 없는 버튼(버리기 · PR · 삭제)은 `AlertDialog`로 확인한다.
+- 마크다운 · 하이라이트는 계속 lazy 로딩 (번들의 대부분).
+- 접근성: Radix가 포커스 · 키보드 · aria를 맡는다. 모든 아이콘 버튼에 이름, `prefers-reduced-motion` 존중.
+
+**디자인 — "밤의 사무실"**
+
+오피스 뷰의 은유를 앱 전체로 넓힌다. 앱은 어둡고 조용하고, **지금 일하는 것만 스탠드 불빛(앰버)으로 켜진다.** 사용자가 할 일은 민트로 표시한다.
+
+| 토큰 | 값 | 쓰임 |
+|---|---|---|
+| `ink` | `#0e1317` | 배경 |
+| `desk` | `#151c22` | 패널 · 카드 |
+| `shelf` | `#1c252d` | 올라온 면 · hover |
+| `line` | `#27323c` | 경계선 |
+| `text` / `muted` | `#e4eaef` / `#8a98a5` | 글자 |
+| `mint` | `#7dd3b0` | 주요 버튼 · 사용자가 할 일 (승인 대기) |
+| `lamp` | `#f2c66d` | 실행 중 · 실시간 출력 (은은한 빛) |
+| `alarm` | `#f08a8a` | 실패 · 삭제 |
+
+- 글자: Pretendard, 본문 14px의 촘촘한 도구 UI. 에이전트 출력 · diff · 명령만 고정폭.
+- 모서리: 컨트롤 6px, 패널 10px. 그림자 대신 면의 밝기 차이로 층을 나눈다.
+- 움직임은 하나만: 실행 중 표시의 느린 불빛 깜박임. 나머지는 사용자 동작에 대한 반응뿐.
 
 ---
 
@@ -515,6 +578,20 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 - run id는 UUID 형식만 허용 (경로 · 브랜치로 쓰이므로)
 - `.git` 파일이 바뀌어 `git worktree remove`가 거부하면 폴더 삭제 + `worktree prune`으로 정리
 - 테스트: 조작된 `.git` 포인터 · 심어진 post-commit 훅 · 경로 탈출 run id · 옵션 모양 브랜치 이름
+
+### 웹 재구성 (2026-12-02 결정)
+
+4.8 구조로 옮긴다. 단계마다 앱이 동작하는 상태로 커밋한다 (옮기기 전 화면은 기존 CSS로 그대로 보임).
+
+| 순서 | 항목 |
+|---|---|
+| W-1 ✅ | 기반: Tailwind · shadcn/ui · Pretendard · React Router · TanStack Query, 새 폴더 구조, 사이드바 레이아웃, 첫 설정 · 로그인 화면 |
+| W-2 | 작업 화면: 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영 · 실행 기록) |
+| W-3 | 수신함 · 보드 · 오피스 뷰 |
+| W-4 | 팀(에이전트 · 오피스 관리) · 스킬 · 설정 |
+| W-5 | 마무리: 옛 CSS · 컴포넌트 삭제, 모바일 · 키보드 점검, README 갱신 |
+
+- W-1: 옮기기 전 화면은 `app/legacy.tsx`가 라우트로 감싸고, 옛 CSS(`legacy.css`)는 `.legacy` 안에서만, Tailwind보다 낮은 레이어로 적용된다. 첫 설정 링크(`/?setup=…`)의 토큰은 `/setup`으로 넘어갈 때도 유지하고, 로그인하면 보던 화면으로 돌아간다.
 
 ### Step 5.5. 오픈 소스 공개 🚀
 - 이름 중복 확인 (GitHub · crates.io · 도메인), 커밋 이력 전체 시크릿 스캔

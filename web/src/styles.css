@@ -1,0 +1,105 @@
+/* Layer order: screens not yet moved to Tailwind keep their old CSS in `legacy`,
+   below components/utilities so it never overrides the new UI. Removed in W-5. */
+@layer theme, base, legacy, components, utilities;
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import './legacy.css' layer(legacy);
+
+/* "Night office": a dark, quiet app where only live work glows (lamp),
+   and what the user must do is mint. See PLAN.md 4.8. */
+:root {
+  color-scheme: dark;
+  --radius: 0.625rem;
+
+  --ink: #0e1317;
+  --desk: #151c22;
+  --shelf: #1c252d;
+  --line: #27323c;
+  --text: #e4eaef;
+  --dim: #8a98a5;
+  --mint: #7dd3b0;
+  --lamp: #f2c66d;
+  --alarm: #f08a8a;
+
+  /* shadcn names */
+  --background: var(--ink);
+  --foreground: var(--text);
+  --card: var(--desk);
+  --card-foreground: var(--text);
+  --popover: var(--shelf);
+  --popover-foreground: var(--text);
+  --primary: var(--mint);
+  --primary-foreground: #0b1a13;
+  --secondary: var(--shelf);
+  --secondary-foreground: var(--text);
+  --muted: var(--shelf);
+  --muted-foreground: var(--dim);
+  --accent: var(--shelf);
+  --accent-foreground: var(--text);
+  --destructive: var(--alarm);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--mint);
+}
+
+@theme inline {
+  --font-sans: 'Pretendard Variable', Pretendard, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --color-ink: var(--ink);
+  --color-desk: var(--desk);
+  --color-shelf: var(--shelf);
+  --color-line: var(--line);
+  --color-dim: var(--dim);
+  --color-mint: var(--mint);
+  --color-lamp: var(--lamp);
+  --color-alarm: var(--alarm);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* the one ambient motion: a slow lamp pulse on live work */
+  --animate-lamp: lamp 2.4s ease-in-out infinite;
+  @keyframes lamp {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
