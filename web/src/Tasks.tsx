@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { api, type Agent, type Project, type Runner, type Status, type TaskDetail, type TaskRow } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
+
+// Loaded on first use: markdown + code highlighting is most of the bundle.
+const Markdown = lazy(() => import('./Markdown'))
 
 const STATUS: Record<Status, string> = {
   queued: '대기',
@@ -191,7 +194,13 @@ function Detail({ path }: { path: string }) {
               <Badge status={s.status} />
             </div>
             <p className="instruction">{s.instruction}</p>
-            {s.output ? <pre>{s.output}</pre> : s.status === 'running' && <p className="muted">작업 중…</p>}
+            {s.output ? (
+              <Suspense fallback={<pre>{s.output}</pre>}>
+                <Markdown text={s.output} />
+              </Suspense>
+            ) : (
+              s.status === 'running' && <p className="muted">작업 중…</p>
+            )}
             {s.agent_snapshot && (
               <details>
                 <summary className="small">실행 당시 설정</summary>
