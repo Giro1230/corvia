@@ -20,7 +20,12 @@ export function Team({ base, selected }: { base: string; selected?: string }) {
                 <Link to={`/team/${a.name}`} className={`row ${a.name === selected ? 'active' : ''}`}>
                   <span className="grow">
                     {a.name}
-                    <span className="muted small"> {a.cli}{a.model ? ` · ${a.model}` : ''}</span>
+                    <span className="muted small">
+                      {' '}
+                      {a.cli}
+                      {a.model ? ` · ${a.model}` : ''}
+                      {a.review ? ' · 검토' : ''}
+                    </span>
                   </span>
                   <span className="muted small">v{a.version}</span>
                 </Link>
@@ -54,7 +59,17 @@ function Existing({ base, name, onSaved }: { base: string; name: string; onSaved
 function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onSaved: () => void }) {
   const isNew = !initial
   const [a, setA] = useState<Agent>(
-    initial ?? { name: '', cli: 'claude', model: null, description: '', skills: [], persona: '', version: 0, timeout_secs: null },
+    initial ?? {
+      name: '',
+      cli: 'claude',
+      model: null,
+      description: '',
+      skills: [],
+      persona: '',
+      version: 0,
+      timeout_secs: null,
+      review: false,
+    },
   )
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -145,6 +160,14 @@ function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onS
       {cliMissing && (
         <p className="note small">연결했던 어떤 러너에도 {a.cli}가 없습니다. 이 에이전트는 작업에서 빠집니다.</p>
       )}
+
+      <label className="check">
+        <input type="checkbox" checked={a.review} onChange={(e) => set({ review: e.target.checked })} />
+        검토 역할
+        <span className="muted small">
+          결과가 LGTM이 아니면 바로 앞 단계 팀원에게 고치게 하고 다시 검토 (최대 2회)
+        </span>
+      </label>
 
       <fieldset>
         <legend>스킬 <span className="muted small">러너에 설치된 스킬 문서를 프롬프트에 붙입니다</span></legend>

@@ -15,8 +15,11 @@ const STATUS: Record<Status, string> = {
   applying: '반영 중',
   applied: '반영 완료',
   rejected: '버림',
+  canceled: '취소됨',
 }
-const SETTLED: Status[] = ['done', 'failed', 'review', 'applied', 'rejected'] // nothing changes without the user
+const SETTLED: Status[] = ['done', 'failed', 'review', 'applied', 'rejected', 'canceled'] // nothing changes without the user
+const RERUNNABLE: Status[] = ['done', 'failed', 'applied', 'rejected', 'canceled']
+const passed = (review: string) => review.trimStart().replace(/^[`*]+/, '').toUpperCase().startsWith('LGTM')
 const detailInterval = (t?: TaskDetail) => (t && SETTLED.includes(t.status) ? 0 : 1500)
 
 export function Badge({ status }: { status: Status }) {
@@ -144,9 +147,22 @@ function Composer({ base, onCreated }: { base: string; onCreated: (id: string) =
 }
 
 function Detail({ path }: { path: string }) {
-  const [task, reload] = usePoll<TaskDetail>(path, detailInterval)
+  const [run, setRun] = useState<string>() // a past run; undefined = latest
+  const [task, reload] = usePoll<TaskDetail>(run ? `${path}?run=${run}` : path, detailInterval)
   const [applyError, setApplyError] = useState('')
   if (!task) return null
+  const latest = !run || run === task.runs.at(-1)?.id
+
+  async function act(what: 'rerun' | 'cancel') {
+    setApplyError('')
+    try {
+      await api('POST', `${path}/${what}`)
+      setRun(undefined)
+      reload()
+    } catch (err) {
+      setApplyError(errorText(err))
+    }
+  }
 
   async function apply(action: 'merge' | 'discard') {
     if (action === 'discard' && !confirm('이 변경을 버릴까요? 브랜치가 삭제됩니다.')) return
@@ -164,7 +180,28 @@ function Detail({ path }: { path: string }) {
       <div className="title">
         <h2>{firstLine(task.body)}</h2>
         <Badge status={task.status} />
+        <span className="spacer" />
+        {latest && (task.status === 'queued' || task.status === 'running') && (
+          <button className="ghost small danger" onClick={() => act('cancel')}>취소</button>
+        )}
+        {latest && RERUNNABLE.includes(task.status) && (
+          <button className="ghost small" onClick={() => act('rerun')}>다시 실행</button>
+        )}
       </div>
+      {task.runs.length > 1 && (
+        <nav className="runs" aria-label="실행 기록">
+          {task.runs.map((r, i) => (
+            <button
+              key={r.id}
+              className={`ghost small ${r.id === (run ?? task.runs.at(-1)?.id) ? 'active' : ''}`}
+              aria-pressed={r.id === (run ?? task.runs.at(-1)?.id)}
+              onClick={() => setRun(i === task.runs.length - 1 ? undefined : r.id)}
+            >
+              실행 {i + 1} · {STATUS[r.status]}
+            </button>
+          ))}
+        </nav>
+      )}
       <p className="muted small">
         {time(task.created_at)}
         {task.runner && ` · 러너 ${task.runner}`}
@@ -174,6 +211,7 @@ function Detail({ path }: { path: string }) {
       {task.status === 'queued' && <p className="note">연결된 러너를 기다리는 중입니다.</p>}
       {task.notice && <p className="note">{task.notice}</p>}
       {task.error && <p className="error" role="alert">{task.error}</p>}
+      {applyError && !task.project && <p className="error" role="alert">{applyError}</p>}
       {task.plan && (
         <details>
           <summary>팀장의 계획</summary>
@@ -185,6 +223,9 @@ function Detail({ path }: { path: string }) {
           <li key={s.idx} className={`step ${s.status}`}>
             <div className="title">
               <strong>{s.agent_name}</strong>
+              {s.agent_snapshot?.review && s.output && (
+                <span className={`badge ${passed(s.output) ? 'done' : 'failed'}`}>{passed(s.output) ? '통과' : '수정 요청'}</span>
+              )}
               <span className="muted small">
                 {s.agent_snapshot?.cli}
                 {s.agent_snapshot?.model ? ` · ${s.agent_snapshot.model}` : ''}

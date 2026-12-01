@@ -48,8 +48,8 @@ pub async fn seed_agents(db: &PgPool) -> Result<(), sqlx::Error> {
         for (name, text) in DEV_TEAM {
             let a = template(name, text);
             sqlx::query(
-                "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (workspace_id, name) DO NOTHING",
+                "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona, review)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (workspace_id, name) DO NOTHING",
             )
             .bind(ws)
             .bind(&a.name)
@@ -59,6 +59,7 @@ pub async fn seed_agents(db: &PgPool) -> Result<(), sqlx::Error> {
             .bind(&a.skills)
             .bind(a.timeout_secs.map(|t| t as i32))
             .bind(&a.persona)
+            .bind(a.review)
             .execute(&mut *tx)
             .await?;
         }

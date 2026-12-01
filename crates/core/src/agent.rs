@@ -11,6 +11,24 @@ pub struct Agent {
     pub skills: Vec<String>,
     pub timeout_secs: Option<u64>,
     pub persona: String,
+    /// Review role: a verdict that doesn't start with `LGTM` sends the work back to the
+    /// agent of the previous step, then this agent checks again (see `run::orchestrate`).
+    #[serde(default)]
+    pub review: bool,
+}
+
+/// Appended by the runner to a review agent's prompt, so the verdict format doesn't
+/// depend on how the persona was written.
+pub const REVIEW_RULE: &str = "\n\n## 판정 규칙\n문제가 없으면 첫 줄에 `LGTM`만 쓴다. \
+고칠 것이 있으면 `LGTM`을 쓰지 말고 고칠 점을 목록으로 쓴다.";
+
+/// Did a review pass?
+pub fn passed(review_output: &str) -> bool {
+    review_output
+        .trim_start()
+        .trim_start_matches(['`', '*'])
+        .to_uppercase()
+        .starts_with("LGTM")
 }
 
 /// `---` key: value header + body. Handles CRLF and folded (`>` / `|`) values.
@@ -67,6 +85,7 @@ pub fn parse_agent(name: &str, text: &str) -> Result<Agent, String> {
             .map(|t| t.parse().map_err(|_| format!("bad timeout: {t}")))
             .transpose()?,
         persona,
+        review: get("review").is_some_and(|v| v == "true"),
     })
 }
 
@@ -113,6 +132,18 @@ mod tests {
         assert_eq!(a.persona, "깐깐함");
         assert!(parse_agent("x", "no header").is_err());
         assert!(parse_agent("x", "---\nmodel: m\n---\n").is_err());
+    }
+
+    #[test]
+    fn review_flag_and_verdict() {
+        assert!(
+            parse_agent("r", "---\ncli: codex\nreview: true\n---\np")
+                .unwrap()
+                .review
+        );
+        assert!(!parse_agent("r", "---\ncli: codex\n---\np").unwrap().review);
+        assert!(passed("LGTM") && passed("  **lgtm** 좋습니다") && passed("`LGTM`"));
+        assert!(!passed("- 버그: off-by-one") && !passed(""));
     }
 
     #[test]

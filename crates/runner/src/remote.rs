@@ -6,13 +6,14 @@ use crew_core::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, http::HeaderValue, Error as WsError, Message},
@@ -232,6 +233,32 @@ fn log_event(run_id: &str, e: &RunEvent) {
     }
 }
 
+const CANCELED: &str = "취소됨";
+
+/// What this PC offers to runs: allowed projects and installed skills.
+struct Local {
+    projects: BTreeMap<String, PathBuf>,
+    skills: HashMap<String, PathBuf>,
+}
+
+/// Runs the server asked to stop: the running one is signalled, not-yet-started ones skipped.
+#[derive(Default)]
+struct Cancels {
+    current: Option<(String, oneshot::Sender<()>)>,
+    pending: HashSet<String>,
+}
+
+fn cancel(cancels: &Mutex<Cancels>, run_id: String) {
+    let mut c = cancels.lock().unwrap();
+    if c.current.as_ref().is_some_and(|(id, _)| *id == run_id) {
+        let (_, tx) = c.current.take().unwrap();
+        let _ = tx.send(());
+        println!("  [{run_id}] canceling");
+    } else {
+        c.pending.insert(run_id);
+    }
+}
+
 /// One dispatched run. With a project, agents work in a fresh worktree and the
 /// result is committed on `crew/<id>` and reported as `Changes` for review.
 async fn execute(
@@ -239,20 +266,31 @@ async fn execute(
     task: &str,
     agents: Vec<Agent>,
     project: Option<&str>,
-    projects: &BTreeMap<String, PathBuf>,
-    skills: &HashMap<String, PathBuf>,
+    local: &Local,
     send: &impl Fn(RunEvent),
+    cancel: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let agents: BTreeMap<String, Agent> = agents.into_iter().map(|a| (a.name.clone(), a)).collect();
-    let skill = |n: &str| installed_skill(skills, n);
+    let skill = |n: &str| installed_skill(&local.skills, n);
     let Some(name) = project else {
-        return run::orchestrate(&agents, task, None, skill, send).await;
+        let cli = run::Cli { cwd: None };
+        // Losing the select drops the run, which kills its CLI (kill_on_drop).
+        return tokio::select! {
+            r = run::orchestrate(&agents, task, skill, &cli, send) => r,
+            _ = cancel => Err(CANCELED.into()),
+        };
     };
-    let repo = projects
+    let repo = local
+        .projects
         .get(name)
         .ok_or(format!("project `{name}` is not registered on this runner"))?;
     let wt = git::prepare(repo, run_id).await?;
-    if let Err(e) = run::orchestrate(&agents, task, Some(&wt.dir), skill, send).await {
+    let cli = run::Cli { cwd: Some(&wt.dir) };
+    let result = tokio::select! {
+        r = run::orchestrate(&agents, task, skill, &cli, send) => r,
+        _ = cancel => Err(CANCELED.into()),
+    };
+    if let Err(e) = result {
         git::abandon(repo, &wt).await;
         return Err(e);
     }
@@ -332,8 +370,14 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
     // ponytail: a run cut off by a disconnect leaves its worktree under ~/.local/share/crew/worktrees.
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<RunnerMsg>();
     let (job_tx, mut job_rx) = mpsc::unbounded_channel::<ServerMsg>();
-    let projects = cfg.projects.clone();
+    let local = Local {
+        projects: cfg.projects.clone(),
+        skills: skill_paths,
+    };
+    let cancels: Arc<Mutex<Cancels>> = Arc::default();
+    let worker_cancels = cancels.clone();
     let worker = tokio::spawn(async move {
+        let cancels = worker_cancels;
         while let Some(job) = job_rx.recv().await {
             match job {
                 ServerMsg::Dispatch {
@@ -342,6 +386,12 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     agents,
                     project,
                 } => {
+                    if cancels.lock().unwrap().pending.remove(&run_id) {
+                        println!("  [{run_id}] canceled before it started");
+                        continue;
+                    }
+                    let (cancel_tx, mut cancel_rx) = oneshot::channel();
+                    cancels.lock().unwrap().current = Some((run_id.clone(), cancel_tx));
                     println!(
                         "▶ run {run_id}{}",
                         project
@@ -361,11 +411,12 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                         &task,
                         agents,
                         project.as_deref(),
-                        &projects,
-                        &skill_paths,
+                        &local,
                         &send,
+                        &mut cancel_rx,
                     )
                     .await;
+                    cancels.lock().unwrap().current = None;
                     send(match result {
                         Ok(()) => RunEvent::Done,
                         Err(error) => RunEvent::Failed { error },
@@ -377,7 +428,7 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     project,
                     base_branch,
                 } => {
-                    let result = match projects.get(&project) {
+                    let result = match local.projects.get(&project) {
                         None => Err(format!(
                             "project `{project}` is not registered on this runner"
                         )),
@@ -398,7 +449,7 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                         message,
                     });
                 }
-                ServerMsg::Paired { .. } => {}
+                ServerMsg::Paired { .. } | ServerMsg::Cancel { .. } => {}
             }
         }
     });
@@ -414,8 +465,12 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                 None | Some(Ok(Message::Close(_))) => break Ok(()),
                 Some(Err(e)) => break Err(retry(e)),
                 Some(Ok(Message::Text(t))) => {
-                    if let Ok(job) = serde_json::from_str::<ServerMsg>(&t) {
-                        let _ = job_tx.send(job);
+                    match serde_json::from_str::<ServerMsg>(&t) {
+                        Ok(ServerMsg::Cancel { run_id }) => cancel(&cancels, run_id),
+                        Ok(job) => {
+                            let _ = job_tx.send(job);
+                        }
+                        Err(_) => {}
                     }
                 }
                 Some(Ok(_)) => {} // pings are answered by tungstenite

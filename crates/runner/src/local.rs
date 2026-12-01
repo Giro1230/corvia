@@ -22,5 +22,5 @@ pub async fn run(dir: &Path, task: &str, on: impl FnMut(RunEvent)) -> Result<(),
         fs::read_to_string(dir.join("skills").join(format!("{n}.md")))
             .map_err(|e| format!("skills/{n}.md: {e}"))
     };
-    crate::run::orchestrate(&agents, task, None, skill, on).await
+    crate::run::orchestrate(&agents, task, skill, &crate::run::Cli { cwd: None }, on).await
 }

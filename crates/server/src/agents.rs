@@ -26,45 +26,58 @@ pub fn routes() -> Router<AppState> {
 }
 
 #[derive(Serialize)]
-struct AgentOut {
+pub struct AgentOut {
     #[serde(flatten)]
-    agent: Agent,
+    pub agent: Agent,
+    pub version: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    name: String,
+    description: String,
+    cli: String,
+    model: Option<String>,
+    skills: Vec<String>,
+    timeout_secs: Option<i32>,
+    persona: String,
+    review: bool,
     version: i32,
 }
 
-type Row = (
-    String,
-    String,
-    String,
-    Option<String>,
-    Vec<String>,
-    Option<i32>,
-    String,
-    i32,
-);
+impl From<Row> for AgentOut {
+    fn from(r: Row) -> Self {
+        let agent = Agent {
+            name: r.name,
+            cli: r.cli,
+            model: r.model,
+            description: r.description,
+            skills: r.skills,
+            timeout_secs: r.timeout_secs.map(|t| t as u64),
+            persona: r.persona,
+            review: r.review,
+        };
+        AgentOut {
+            agent,
+            version: r.version,
+        }
+    }
+}
 
-fn out((name, description, cli, model, skills, timeout, persona, version): Row) -> AgentOut {
-    let agent = Agent {
-        name,
-        cli,
-        model,
-        description,
-        skills,
-        timeout_secs: timeout.map(|t| t as u64),
-        persona,
-    };
-    AgentOut { agent, version }
+/// The workspace's team, orchestrator first. Also what gets dispatched to runners.
+pub async fn load(db: &sqlx::PgPool, workspace_id: Uuid) -> Result<Vec<AgentOut>, sqlx::Error> {
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
+         FROM agents WHERE workspace_id = $1 ORDER BY name = 'orchestrator' DESC, name",
+    )
+    .bind(workspace_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(AgentOut::from).collect())
 }
 
 async fn list(State(st): State<AppState>, m: Member) -> Result<Json<Vec<AgentOut>>, ApiError> {
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT name, description, cli, model, skills, timeout_secs, persona, version
-         FROM agents WHERE workspace_id = $1 ORDER BY name = 'orchestrator' DESC, name",
-    )
-    .bind(m.workspace_id)
-    .fetch_all(&st.db)
-    .await?;
-    Ok(Json(rows.into_iter().map(out).collect()))
+    Ok(Json(load(&st.db, m.workspace_id).await?))
 }
 
 fn not_found() -> ApiError {
@@ -77,7 +90,7 @@ async fn one(
     Path((_, name)): Path<(Uuid, String)>,
 ) -> Result<Json<AgentOut>, ApiError> {
     let row: Row = sqlx::query_as(
-        "SELECT name, description, cli, model, skills, timeout_secs, persona, version
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
          FROM agents WHERE workspace_id = $1 AND name = $2",
     )
     .bind(m.workspace_id)
@@ -85,7 +98,7 @@ async fn one(
     .fetch_optional(&st.db)
     .await?
     .ok_or_else(not_found)?;
-    Ok(Json(out(row)))
+    Ok(Json(row.into()))
 }
 
 #[derive(Deserialize)]
@@ -101,6 +114,8 @@ struct Input {
     #[serde(default)]
     timeout_secs: Option<u64>,
     persona: String,
+    #[serde(default)]
+    review: bool,
 }
 
 fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
@@ -163,6 +178,7 @@ fn validate(i: Input) -> Result<Agent, String> {
         skills,
         timeout_secs: i.timeout_secs,
         persona,
+        review: i.review,
     })
 }
 
@@ -177,8 +193,8 @@ async fn create(
 ) -> Result<(StatusCode, Json<AgentOut>), ApiError> {
     let a = validate(i).map_err(bad)?;
     let res = sqlx::query(
-        "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona, review)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(m.workspace_id)
     .bind(&a.name)
@@ -188,6 +204,7 @@ async fn create(
     .bind(&a.skills)
     .bind(a.timeout_secs.map(|t| t as i32))
     .bind(&a.persona)
+    .bind(a.review)
     .execute(&st.db)
     .await;
     match res {
@@ -218,7 +235,7 @@ async fn update(
     let a = validate(i).map_err(bad)?;
     let version: i32 = sqlx::query_scalar(
         "UPDATE agents SET description = $3, cli = $4, model = $5, skills = $6, timeout_secs = $7, persona = $8,
-                version = version + 1, updated_at = now()
+                review = $9, version = version + 1, updated_at = now()
          WHERE workspace_id = $1 AND name = $2 RETURNING version",
     )
     .bind(m.workspace_id)
@@ -229,6 +246,7 @@ async fn update(
     .bind(&a.skills)
     .bind(a.timeout_secs.map(|t| t as i32))
     .bind(&a.persona)
+    .bind(a.review)
     .fetch_optional(&st.db)
     .await?
     .ok_or_else(not_found)?;
@@ -315,6 +333,7 @@ mod tests {
             skills: vec![" b ".into(), "a".into(), "a".into(), "".into()],
             timeout_secs: None,
             persona: " p ".into(),
+            review: false,
         }
     }
 

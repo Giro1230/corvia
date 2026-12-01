@@ -28,6 +28,7 @@ export type Agent = {
   skills: string[]
   persona: string
   timeout_secs: number | null
+  review: boolean
   version: number
 }
 export type Runner = {
@@ -37,7 +38,16 @@ export type Runner = {
   last_seen: number | null
   info: { clis?: { name: string; version: string }[]; skills?: unknown[]; version?: string; projects?: { name: string; path: string; branch: string }[] }
 }
-export type Status = 'queued' | 'running' | 'done' | 'failed' | 'review' | 'applying' | 'applied' | 'rejected'
+export type Status =
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'review'
+  | 'applying'
+  | 'applied'
+  | 'rejected'
+  | 'canceled'
 export type TaskRow = { id: string; body: string; status: Status; project: string | null; created_at: number }
 export type Project = { runner_id: string; runner: string; online: boolean; name: string; path: string; branch: string }
 export type Step = {
@@ -68,4 +78,5 @@ export type TaskDetail = {
   started_at: number | null
   finished_at: number | null
   steps: Step[]
+  runs: { id: string; status: Status; created_at: number }[]
 }

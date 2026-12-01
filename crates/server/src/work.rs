@@ -1,7 +1,7 @@
 //! Workspace-scoped work: runners, agents, tasks. Every handler takes `Member`.
 use crate::{auth::CurrentUser, auth::Member, hub, ApiError, AppState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get, post},
     Json, Router,
@@ -23,6 +23,11 @@ pub fn routes() -> Router<AppState> {
         .route("/w/{workspace_id}/tasks", get(list_tasks).post(create_task))
         .route("/w/{workspace_id}/tasks/{task_id}", get(get_task))
         .route("/w/{workspace_id}/tasks/{task_id}/apply", post(apply_task))
+        .route("/w/{workspace_id}/tasks/{task_id}/rerun", post(rerun_task))
+        .route(
+            "/w/{workspace_id}/tasks/{task_id}/cancel",
+            post(cancel_task),
+        )
         .route("/w/{workspace_id}/projects", get(list_projects))
 }
 
@@ -171,10 +176,9 @@ struct TaskRow {
 }
 
 async fn list_tasks(State(st): State<AppState>, m: Member) -> Result<Json<Vec<TaskRow>>, ApiError> {
-    // ponytail: one run per task until re-runs exist; then pick the latest run.
     let rows = sqlx::query_as(
         "SELECT t.id, t.body, r.status, t.project_name AS project, extract(epoch FROM t.created_at)::float8 AS created_at
-         FROM tasks t JOIN runs r ON r.task_id = t.id
+         FROM tasks t JOIN LATERAL (SELECT * FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) r ON true
          WHERE t.workspace_id = $1 ORDER BY t.created_at DESC LIMIT 50",
     )
     .bind(m.workspace_id)
@@ -204,6 +208,9 @@ struct TaskDetail {
     finished_at: Option<f64>,
     #[sqlx(skip)]
     steps: Vec<StepRow>,
+    /// Every run of this task, oldest first.
+    #[sqlx(skip)]
+    runs: Vec<RunBrief>,
 }
 
 #[derive(Serialize, Default, sqlx::FromRow)]
@@ -218,10 +225,24 @@ struct StepRow {
     finished_at: Option<f64>,
 }
 
+#[derive(Deserialize)]
+struct WhichRun {
+    /// A past run of the task; the latest when absent.
+    run: Option<Uuid>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct RunBrief {
+    id: Uuid,
+    status: String,
+    created_at: f64,
+}
+
 async fn get_task(
     State(st): State<AppState>,
     m: Member,
     Path((_, task_id)): Path<(Uuid, Uuid)>,
+    Query(which): Query<WhichRun>,
 ) -> Result<Json<TaskDetail>, ApiError> {
     let mut task: TaskDetail = sqlx::query_as(
         "SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
@@ -229,14 +250,25 @@ async fn get_task(
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM r.started_at)::float8 AS started_at,
                 extract(epoch FROM r.finished_at)::float8 AS finished_at
-         FROM tasks t JOIN runs r ON r.task_id = t.id LEFT JOIN runners ru ON ru.id = r.runner_id
+         FROM tasks t
+         JOIN runs r ON r.task_id = t.id
+             AND r.id = COALESCE($3, (SELECT id FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1))
+         LEFT JOIN runners ru ON ru.id = r.runner_id
          WHERE t.id = $1 AND t.workspace_id = $2",
     )
     .bind(task_id)
     .bind(m.workspace_id)
+    .bind(which.run)
     .fetch_optional(&st.db)
     .await?
     .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "작업을 찾을 수 없습니다"))?;
+    task.runs = sqlx::query_as(
+        "SELECT id, status, extract(epoch FROM created_at)::float8 AS created_at
+         FROM runs WHERE task_id = $1 ORDER BY created_at",
+    )
+    .bind(task_id)
+    .fetch_all(&st.db)
+    .await?;
     task.steps = sqlx::query_as(
         "SELECT idx, agent_name, agent_snapshot, instruction, output, status,
                 extract(epoch FROM started_at)::float8 AS started_at,
@@ -272,7 +304,7 @@ async fn apply_task(
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT r.id, r.runner_id, t.project_name, r.branch, r.base_branch
-         FROM tasks t JOIN runs r ON r.task_id = t.id
+         FROM tasks t JOIN LATERAL (SELECT * FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) r ON true
          WHERE t.id = $1 AND t.workspace_id = $2 AND r.status = 'review'",
     )
     .bind(task_id)
@@ -351,4 +383,91 @@ async fn list_projects(
         }
     }
     Ok(Json(out))
+}
+
+/// The task's latest run: (id, status, runner). 404 if the task isn't in this workspace.
+async fn latest_run(
+    st: &AppState,
+    workspace_id: Uuid,
+    task_id: Uuid,
+) -> Result<(Uuid, String, Option<Uuid>), ApiError> {
+    sqlx::query_as(
+        "SELECT r.id, r.status, r.runner_id FROM tasks t JOIN LATERAL (SELECT * FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) r ON true
+         WHERE t.id = $1 AND t.workspace_id = $2",
+    )
+    .bind(task_id)
+    .bind(workspace_id)
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "작업을 찾을 수 없습니다"))
+}
+
+/// Run the task again as a new run; earlier runs stay in its history.
+async fn rerun_task(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, task_id)): Path<(Uuid, Uuid)>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let (_, status, _) = latest_run(&st, m.workspace_id, task_id).await?;
+    let blocked = match status.as_str() {
+        "queued" | "running" => Some("이미 실행 중입니다"),
+        "review" | "applying" => Some("확인 대기 중인 변경을 먼저 반영하거나 버리세요"),
+        _ => None,
+    };
+    if let Some(msg) = blocked {
+        return Err(ApiError::new(StatusCode::CONFLICT, msg));
+    }
+    let run_id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO runs (task_id, workspace_id)
+         SELECT $1, $2 WHERE NOT EXISTS (
+             SELECT 1 FROM runs WHERE task_id = $1 AND status IN ('queued', 'running', 'review', 'applying'))
+         RETURNING id",
+    )
+    .bind(task_id)
+    .bind(m.workspace_id)
+    .fetch_optional(&st.db)
+    .await?;
+    let run_id = run_id.ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "이미 실행 중입니다"))?;
+    hub::dispatch_pending(&st, m.workspace_id).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "run_id": run_id }))))
+}
+
+/// Cancel the latest run: a queued one just stops; a running one is canceled here at once
+/// (later events from the runner are ignored) and the runner is told to kill it.
+async fn cancel_task(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, task_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let (run_id, _, runner_id) = latest_run(&st, m.workspace_id, task_id).await?;
+    let was: Option<String> = sqlx::query_scalar(
+        "WITH c AS (
+            UPDATE runs SET status = 'canceled', finished_at = now()
+            WHERE id = $1 AND status IN ('queued', 'running')
+            RETURNING id, (SELECT status FROM runs WHERE id = $1) AS was
+         ), s AS (
+            UPDATE steps SET status = 'failed', finished_at = now()
+            WHERE run_id IN (SELECT id FROM c) AND status = 'running'
+         )
+         SELECT was FROM c",
+    )
+    .bind(run_id)
+    .fetch_optional(&st.db)
+    .await?;
+    match (was.as_deref(), runner_id) {
+        (None, _) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "대기 중이거나 실행 중인 작업만 취소할 수 있습니다",
+        )),
+        (Some("running"), Some(runner)) => {
+            st.hub.send(
+                runner,
+                ServerMsg::Cancel {
+                    run_id: run_id.to_string(),
+                },
+            );
+            Ok(StatusCode::NO_CONTENT)
+        }
+        _ => Ok(StatusCode::NO_CONTENT),
+    }
 }

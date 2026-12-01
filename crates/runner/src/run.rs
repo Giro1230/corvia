@@ -1,18 +1,45 @@
 //! One run: the orchestrator plans, then each step runs on its agent's CLI.
-use crate::cli;
+//! A review agent that doesn't pass sends the work back to the previous step's agent.
 use crew_core::{
-    agent::{plan_prompt, step_prompt, system_prompt, Agent},
+    agent::{passed, plan_prompt, step_prompt, system_prompt, Agent, REVIEW_RULE},
     plan::parse_plan,
     protocol::RunEvent,
 };
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, future::Future, path::Path};
 
-/// `cwd`: the project worktree agents may edit, or None for a text-only run.
+/// One CLI call. A trait so tests can run the flow with a fake CLI.
+pub trait Ask {
+    fn ask(
+        &self,
+        agent: &Agent,
+        prompt: &str,
+    ) -> impl Future<Output = Result<String, String>> + Send;
+}
+
+/// The real one: runs the agent's CLI, in `cwd` (a project worktree it may edit) if given.
+pub struct Cli<'a> {
+    pub cwd: Option<&'a Path>,
+}
+
+impl Ask for Cli<'_> {
+    fn ask(
+        &self,
+        agent: &Agent,
+        prompt: &str,
+    ) -> impl Future<Output = Result<String, String>> + Send {
+        crate::cli::ask(agent, prompt, self.cwd)
+    }
+}
+
+/// Fix → re-review rounds per review step before moving on.
+// ponytail: fixed; make it per agent when someone needs more.
+pub const MAX_REVIEW_ROUNDS: u32 = 2;
+
 pub async fn orchestrate(
     agents: &BTreeMap<String, Agent>,
     task: &str,
-    cwd: Option<&Path>,
     skill_doc: impl Fn(&str) -> Result<String, String>,
+    ask: &impl Ask,
     mut on: impl FnMut(RunEvent),
 ) -> Result<(), String> {
     let orch = agents.get("orchestrator").ok_or("no orchestrator agent")?;
@@ -21,12 +48,12 @@ pub async fn orchestrate(
         .filter(|a| a.name != "orchestrator")
         .collect();
 
-    let plan_text = cli::ask(
-        orch,
-        &plan_prompt(&system_prompt(orch, &skill_doc)?, &team, task),
-        cwd,
-    )
-    .await?;
+    let plan_text = ask
+        .ask(
+            orch,
+            &plan_prompt(&system_prompt(orch, &skill_doc)?, &team, task),
+        )
+        .await?;
     on(RunEvent::Plan {
         text: plan_text.clone(),
     });
@@ -37,25 +64,165 @@ pub async fn orchestrate(
         return Err("orchestrator returned no `agent: instruction` lines".into());
     }
 
+    let mut s = Steps {
+        task,
+        skill_doc: &skill_doc,
+        ask,
+        on: &mut on,
+        idx: 0,
+    };
     let mut prev = String::new();
-    for (idx, (name, instruction)) in plan.into_iter().enumerate() {
-        let idx = idx as u32;
+    // the last non-review step: where a failed review sends the work back
+    let mut maker: Option<(&Agent, String)> = None;
+    for (name, instruction) in plan {
         let a = &agents[&name];
-        on(RunEvent::StepStart {
-            idx,
-            agent: name,
-            instruction: instruction.clone(),
-        });
-        prev = cli::ask(
-            a,
-            &step_prompt(&system_prompt(a, &skill_doc)?, task, &prev, &instruction),
-            cwd,
-        )
-        .await?;
-        on(RunEvent::StepDone {
-            idx,
-            output: prev.clone(),
-        });
+        prev = s.run(a, &instruction, &prev).await?;
+        if !a.review {
+            maker = Some((a, prev.clone()));
+            continue;
+        }
+        let Some((fixer, made)) = &mut maker else {
+            continue;
+        };
+        for round in 1..=MAX_REVIEW_ROUNDS {
+            if passed(&prev) {
+                break;
+            }
+            let context = format!(
+                "## 네 이전 결과\n{made}\n\n## {}의 리뷰 지적\n{prev}",
+                a.name
+            );
+            *made = s
+                .run(
+                    fixer,
+                    &format!("리뷰 지적을 반영해 고쳐라 ({round}차)"),
+                    &context,
+                )
+                .await?;
+            prev = s
+                .run(a, &format!("수정본을 다시 검토해라 ({round}차)"), made)
+                .await?;
+        }
     }
     Ok(())
+}
+
+struct Steps<'a, S, A, O> {
+    task: &'a str,
+    skill_doc: &'a S,
+    ask: &'a A,
+    on: &'a mut O,
+    idx: u32,
+}
+
+impl<S, A, O> Steps<'_, S, A, O>
+where
+    S: Fn(&str) -> Result<String, String>,
+    A: Ask,
+    O: FnMut(RunEvent),
+{
+    /// One step: events around one CLI call. Review agents get the verdict rule appended.
+    async fn run(&mut self, a: &Agent, instruction: &str, prev: &str) -> Result<String, String> {
+        let idx = self.idx;
+        self.idx += 1;
+        (self.on)(RunEvent::StepStart {
+            idx,
+            agent: a.name.clone(),
+            instruction: instruction.to_string(),
+        });
+        let mut system = system_prompt(a, self.skill_doc)?;
+        if a.review {
+            system.push_str(REVIEW_RULE);
+        }
+        let output = self
+            .ask
+            .ask(a, &step_prompt(&system, self.task, prev, instruction))
+            .await?;
+        (self.on)(RunEvent::StepDone {
+            idx,
+            output: output.clone(),
+        });
+        Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crew_core::agent::parse_agent;
+    use std::sync::Mutex;
+
+    fn team() -> BTreeMap<String, Agent> {
+        [
+            ("orchestrator", false),
+            ("coder", false),
+            ("reviewer", true),
+        ]
+        .into_iter()
+        .map(|(n, review)| {
+            let mut a = parse_agent(n, "---\ncli: claude\n---\np").unwrap();
+            a.review = review;
+            (n.to_string(), a)
+        })
+        .collect()
+    }
+
+    /// Fake CLI: records prompts; `reviews` are the reviewer's answers in order.
+    #[derive(Default)]
+    struct Fake {
+        calls: Mutex<Vec<(String, String)>>,
+        reviews: Mutex<Vec<String>>,
+    }
+
+    impl Ask for Fake {
+        fn ask(
+            &self,
+            a: &Agent,
+            prompt: &str,
+        ) -> impl Future<Output = Result<String, String>> + Send {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push((a.name.clone(), prompt.to_string()));
+            let out = match a.name.as_str() {
+                "orchestrator" => "coder: 짜라\nreviewer: 봐라".to_string(),
+                "coder" => format!("코드 v{}", calls.len()),
+                _ => self.reviews.lock().unwrap().remove(0),
+            };
+            std::future::ready(Ok(out))
+        }
+    }
+
+    async fn run(verdicts: &[&str]) -> (Vec<String>, Vec<(String, String)>) {
+        let fake = Fake {
+            reviews: Mutex::new(verdicts.iter().map(|v| v.to_string()).collect()),
+            ..Default::default()
+        };
+        let mut steps = vec![];
+        let on = |e: RunEvent| {
+            if let RunEvent::StepStart { agent, .. } = e {
+                steps.push(agent);
+            }
+        };
+        orchestrate(&team(), "task", |_| Ok(String::new()), &fake, on)
+            .await
+            .unwrap();
+        (steps, fake.calls.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn failed_review_goes_back_to_the_maker() {
+        let (steps, calls) = run(&["- 버그: 0 처리 누락", "LGTM"]).await;
+        assert_eq!(steps, ["coder", "reviewer", "coder", "reviewer"]);
+        let fix = &calls[3].1; // orchestrator, coder, reviewer, coder(fix)
+        assert!(fix.contains("0 처리 누락") && fix.contains("코드 v2") && fix.contains("(1차)"));
+        assert!(calls[2].1.contains("판정 규칙")); // reviewer gets the verdict rule
+        assert!(!calls[1].1.contains("판정 규칙"));
+    }
+
+    #[tokio::test]
+    async fn review_rounds_are_capped() {
+        let (steps, _) = run(&["no", "no", "still no"]).await;
+        assert_eq!(steps.len(), 2 + 2 * MAX_REVIEW_ROUNDS as usize);
+        let (steps, _) = run(&["LGTM"]).await;
+        assert_eq!(steps, ["coder", "reviewer"]);
+    }
 }

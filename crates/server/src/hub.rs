@@ -304,35 +304,10 @@ pub async fn fail_running(
 }
 
 pub async fn load_agents(db: &PgPool, workspace_id: Uuid) -> Result<Vec<Agent>, sqlx::Error> {
-    type Row = (
-        String,
-        String,
-        String,
-        Option<String>,
-        Vec<String>,
-        Option<i32>,
-        String,
-    );
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT name, description, cli, model, skills, timeout_secs, persona
-         FROM agents WHERE workspace_id = $1 ORDER BY name",
-    )
-    .bind(workspace_id)
-    .fetch_all(db)
-    .await?;
-    Ok(rows
+    Ok(crate::agents::load(db, workspace_id)
+        .await?
         .into_iter()
-        .map(
-            |(name, description, cli, model, skills, timeout, persona)| Agent {
-                name,
-                cli,
-                model,
-                description,
-                skills,
-                timeout_secs: timeout.map(|t| t as u64),
-                persona,
-            },
-        )
+        .map(|a| a.agent)
         .collect())
 }
 

@@ -200,3 +200,5 @@ label.check { display: flex; align-items: center; gap: .4rem; font-size: .9rem; 
 .hljs-meta { color: #7dd3b0; }
 .hljs-addition { color: #8fe0b0; background: #15301f; }
 .hljs-deletion { color: #f3a5a5; background: #3a1a1a; }
+.runs { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0; } .runs button.active { color: var(--text); border-color: var(--accent); }
+.title button { white-space: nowrap; flex: none; }

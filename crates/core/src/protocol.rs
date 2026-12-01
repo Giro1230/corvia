@@ -71,6 +71,10 @@ pub enum ServerMsg {
         #[serde(default)]
         project: Option<String>,
     },
+    /// Stop a run: kill its CLI and clean up its worktree (or skip it if not started).
+    Cancel {
+        run_id: String,
+    },
     /// The runner derives the branch from `run_id` itself; it never takes a branch name.
     Apply {
         run_id: String,

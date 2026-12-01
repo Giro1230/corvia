@@ -380,3 +380,169 @@ async fn wait_for(
     }
     panic!("task never reached {status}");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn rerun_and_cancel(db: PgPool) {
+    crew_server::prepare(&db).await.unwrap();
+    let st = AppState::new(db.clone(), false, "t".into());
+    let router = app(st.clone(), "/nonexistent");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let server = app(st, "/nonexistent");
+    tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+    let (cookie, ws) = setup_admin(&router, "t").await;
+    let c = Some(cookie.as_str());
+    let tasks = format!("/api/w/{ws}/tasks");
+    let post = |url: String| {
+        let router = router.clone();
+        let cookie = cookie.clone();
+        async move { call(&router, "POST", &url, Some(&cookie), None).await.0 }
+    };
+
+    // the seeded reviewer is a review agent
+    let agents = call(&router, "GET", &format!("/api/w/{ws}/agents"), c, None)
+        .await
+        .2;
+    let reviewer = agents
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "reviewer")
+        .unwrap();
+    assert_eq!(reviewer["review"], true);
+
+    // a queued run (no runner yet) can be canceled and is never dispatched
+    let queued = call(
+        &router,
+        "POST",
+        &tasks,
+        c,
+        Some(json!({"body": "never runs"})),
+    )
+    .await
+    .2["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(post(format!("{tasks}/{queued}/cancel")).await, 204);
+    assert_eq!(
+        call(&router, "GET", &format!("{tasks}/{queued}"), c, None)
+            .await
+            .2["status"],
+        "canceled"
+    );
+    assert_eq!(post(format!("{tasks}/{queued}/cancel")).await, 409);
+
+    let code = call(
+        &router,
+        "POST",
+        &format!("/api/w/{ws}/runners/pairing"),
+        c,
+        None,
+    )
+    .await
+    .2["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut pairing = dial(&addr, &format!("Pair {code}")).await.unwrap();
+    let ServerMsg::Paired { token } = recv(&mut pairing).await else {
+        panic!()
+    };
+    let mut runner = dial(&addr, &format!("Bearer {token}")).await.unwrap();
+    let clis = vec![CliInfo {
+        name: "claude".into(),
+        version: "1".into(),
+    }];
+    send(
+        &mut runner,
+        &RunnerMsg::Hello {
+            version: "0".into(),
+            clis,
+            skills: vec![],
+            projects: vec![],
+        },
+    )
+    .await;
+
+    let id = call(&router, "POST", &tasks, c, Some(json!({"body": "work"})))
+        .await
+        .2["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task_url = format!("{tasks}/{id}");
+    let ServerMsg::Dispatch { run_id: first, .. } = recv(&mut runner).await else {
+        panic!("canceled task was dispatched")
+    };
+    assert_eq!(post(format!("{task_url}/rerun")).await, 409); // still running
+    send(
+        &mut runner,
+        &RunnerMsg::Event {
+            run_id: first.clone(),
+            event: RunEvent::Done,
+        },
+    )
+    .await;
+    wait_for(&router, &task_url, c, "done").await;
+    assert_eq!(post(format!("{task_url}/cancel")).await, 409); // nothing to cancel
+
+    // re-run makes a second run; cancel it while running
+    assert_eq!(post(format!("{task_url}/rerun")).await, 201);
+    let ServerMsg::Dispatch { run_id: second, .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    assert_ne!(first, second);
+    assert_eq!(post(format!("{task_url}/cancel")).await, 204);
+    let ServerMsg::Cancel { run_id } = recv(&mut runner).await else {
+        panic!("runner not told to cancel")
+    };
+    assert_eq!(run_id, second);
+
+    // events the runner sends after the cancel don't revive the run
+    let late = RunEvent::StepStart {
+        idx: 0,
+        agent: "coder".into(),
+        instruction: "x".into(),
+    };
+    send(
+        &mut runner,
+        &RunnerMsg::Event {
+            run_id: second.clone(),
+            event: late,
+        },
+    )
+    .await;
+    send(
+        &mut runner,
+        &RunnerMsg::Event {
+            run_id: second.clone(),
+            event: RunEvent::Failed {
+                error: "취소됨".into(),
+            },
+        },
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let detail = call(&router, "GET", &task_url, c, None).await.2;
+    assert_eq!(
+        (
+            detail["status"].as_str(),
+            detail["steps"].as_array().unwrap().len()
+        ),
+        (Some("canceled"), 0)
+    );
+    let history: Vec<_> = detail["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(history, ["done", "canceled"]);
+
+    // an earlier run is still viewable
+    let old = call(&router, "GET", &format!("{task_url}?run={first}"), c, None)
+        .await
+        .2;
+    assert_eq!(old["status"], "done");
+}
