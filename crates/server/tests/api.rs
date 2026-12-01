@@ -12,6 +12,18 @@ async fn setup_login_and_tenant_isolation(db: PgPool) {
         "/nonexistent",
     );
 
+    // security headers on every response
+    let res = tower::ServiceExt::oneshot(
+        app.clone(),
+        axum::http::Request::get("/api/setup")
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let csp = res.headers()["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data:") && csp.contains("default-src 'self'"));
+
     // first run
     assert_eq!(
         call(&app, "GET", "/api/setup", None, None).await.2["needs_setup"],

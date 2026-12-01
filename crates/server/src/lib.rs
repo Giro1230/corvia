@@ -6,13 +6,22 @@ mod hub;
 mod templates;
 mod work;
 
+use axum::http::{header, HeaderValue};
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
     Router,
 };
 use sqlx::PgPool;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+};
+
+/// Same-origin only. Agent output is untrusted text: even if markup slipped through,
+/// the browser loads no outside scripts, images or connections.
+const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+                   connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -58,6 +67,14 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
             api::routes().merge(work::routes()).merge(agents::routes()),
         )
         .fallback_service(spa)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
         .with_state(state)
 }
 
