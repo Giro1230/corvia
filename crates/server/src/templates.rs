@@ -1,17 +1,81 @@
-//! Default "dev office" team and its skills, seeded once into every workspace.
-//! The same files drive `crew runner --local`.
-use crew_core::agent::parse_agent;
-use sqlx::PgPool;
+//! Office presets (team + skills), and seeding new workspaces with the dev office.
+//! The dev team files also drive `crew runner --local`.
+use crew_core::agent::{parse_agent, Agent};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
 
-const DEV_TEAM: [(&str, &str); 4] = [
-    (
-        "orchestrator",
-        include_str!("../../../agents/orchestrator.md"),
-    ),
-    ("researcher", include_str!("../../../agents/researcher.md")),
-    ("coder", include_str!("../../../agents/coder.md")),
-    ("reviewer", include_str!("../../../agents/reviewer.md")),
+pub struct Preset {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    agents: &'static [(&'static str, &'static str)],
+}
+
+pub const PRESETS: [Preset; 3] = [
+    Preset {
+        key: "dev",
+        name: "개발 오피스",
+        description: "코드 수정 · 리뷰",
+        agents: &[
+            (
+                "orchestrator",
+                include_str!("../../../agents/orchestrator.md"),
+            ),
+            ("researcher", include_str!("../../../agents/researcher.md")),
+            ("coder", include_str!("../../../agents/coder.md")),
+            ("reviewer", include_str!("../../../agents/reviewer.md")),
+        ],
+    },
+    Preset {
+        key: "docs",
+        name: "문서 오피스",
+        description: "회의록 · 보고서 작성",
+        agents: &[
+            (
+                "orchestrator",
+                include_str!("../../../offices/docs/orchestrator.md"),
+            ),
+            (
+                "researcher",
+                include_str!("../../../offices/docs/researcher.md"),
+            ),
+            ("writer", include_str!("../../../offices/docs/writer.md")),
+            ("editor", include_str!("../../../offices/docs/editor.md")),
+        ],
+    },
+    Preset {
+        key: "research",
+        name: "리서치 오피스",
+        description: "자료 비교 · 근거 정리",
+        agents: &[
+            (
+                "orchestrator",
+                include_str!("../../../offices/research/orchestrator.md"),
+            ),
+            (
+                "searcher",
+                include_str!("../../../offices/research/searcher.md"),
+            ),
+            (
+                "analyst",
+                include_str!("../../../offices/research/analyst.md"),
+            ),
+            (
+                "critic",
+                include_str!("../../../offices/research/critic.md"),
+            ),
+        ],
+    },
 ];
+
+impl Preset {
+    pub fn agents(&self) -> Vec<Agent> {
+        self.agents
+            .iter()
+            .map(|(n, t)| parse_agent(n, t).expect("bundled agent template"))
+            .collect()
+    }
+}
 
 /// (name, description, document) — workspace skills, sent to runners with each run.
 const SKILLS: [(&str, &str, &str); 2] = [
@@ -27,11 +91,58 @@ const SKILLS: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// Seeds workspaces that never got the default team / skills. Deleting them later won't
-/// bring them back (each has its own flag).
+pub async fn insert_agent(
+    db: &mut PgConnection,
+    workspace_id: Uuid,
+    office_id: Uuid,
+    a: &Agent,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (office_id, name) DO NOTHING",
+    )
+    .bind(workspace_id)
+    .bind(office_id)
+    .bind(&a.name)
+    .bind(&a.description)
+    .bind(&a.cli)
+    .bind(&a.model)
+    .bind(&a.skills)
+    .bind(a.timeout_secs.map(|t| t as i32))
+    .bind(&a.persona)
+    .bind(a.review)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Creates an office with `agents`. Returns its id; a duplicate name is a unique violation.
+pub async fn create_office(
+    db: &mut PgConnection,
+    workspace_id: Uuid,
+    name: &str,
+    template: Option<&str>,
+    agents: &[Agent],
+) -> Result<Uuid, sqlx::Error> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO offices (workspace_id, name, template) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(workspace_id)
+    .bind(name)
+    .bind(template)
+    .fetch_one(&mut *db)
+    .await?;
+    for a in agents {
+        insert_agent(db, workspace_id, id, a).await?;
+    }
+    Ok(id)
+}
+
+/// Seeds workspaces that never got the default skills / dev office. Deleting them later
+/// won't bring them back (each has its own flag).
 pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
-    let pending: Vec<uuid::Uuid> =
+    let pending: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM workspaces WHERE NOT skills_seeded FOR UPDATE")
             .fetch_all(&mut *tx)
             .await?;
@@ -54,29 +165,13 @@ pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
             .await?;
     }
 
-    let pending: Vec<uuid::Uuid> =
+    let pending: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM workspaces WHERE NOT agents_seeded FOR UPDATE")
             .fetch_all(&mut *tx)
             .await?;
+    let dev = &PRESETS[0];
     for ws in pending {
-        for (name, text) in DEV_TEAM {
-            let a = parse_agent(name, text).expect("bundled agent template");
-            sqlx::query(
-                "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona, review)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (workspace_id, name) DO NOTHING",
-            )
-            .bind(ws)
-            .bind(&a.name)
-            .bind(&a.description)
-            .bind(&a.cli)
-            .bind(&a.model)
-            .bind(&a.skills)
-            .bind(a.timeout_secs.map(|t| t as i32))
-            .bind(&a.persona)
-            .bind(a.review)
-            .execute(&mut *tx)
-            .await?;
-        }
+        create_office(&mut tx, ws, dev.name, Some(dev.key), &dev.agents()).await?;
         sqlx::query("UPDATE workspaces SET agents_seeded = true WHERE id = $1")
             .bind(ws)
             .execute(&mut *tx)
@@ -88,14 +183,27 @@ pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn team_skills_are_bundled() {
-        for (name, text) in super::DEV_TEAM {
-            let a = crew_core::agent::parse_agent(name, text).unwrap();
-            for skill in &a.skills {
-                assert!(
-                    super::SKILLS.iter().any(|(n, _, _)| n == skill),
-                    "{name} uses unbundled skill {skill}"
-                );
+    fn presets_parse_and_use_bundled_skills() {
+        for p in &super::PRESETS {
+            let agents = p.agents();
+            assert!(
+                agents.iter().any(|a| a.name == "orchestrator"),
+                "{} has no orchestrator",
+                p.key
+            );
+            assert!(
+                agents.iter().any(|a| a.review),
+                "{} has no review agent",
+                p.key
+            );
+            for a in &agents {
+                for skill in &a.skills {
+                    assert!(
+                        super::SKILLS.iter().any(|(n, _, _)| n == skill),
+                        "{} uses unbundled skill {skill}",
+                        a.name
+                    );
+                }
             }
         }
     }

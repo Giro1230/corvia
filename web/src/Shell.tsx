@@ -1,4 +1,5 @@
-import { type Me, type TaskRow } from './api'
+import { useState } from 'react'
+import { type Me, type Office, type TaskRow } from './api'
 import { Board } from './Board'
 import { usePath, usePoll } from './hooks'
 import { Inbox } from './Inbox'
@@ -17,6 +18,16 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   // in one place shows everywhere at once.
   const [tasks, reloadTasks] = usePoll<TaskRow[]>(`${base}/tasks`, 2000)
   const waiting = tasks?.filter((t) => need(t)).length ?? 0
+  // the office being edited / given new work, remembered per workspace
+  const [offices, reloadOffices] = usePoll<Office[]>(`${base}/offices`, 0)
+  const officeKey = `crew.office.${ws.id}`
+  const [officeId, setOfficeId] = useState(() => localStorage.getItem(officeKey) ?? '')
+  const office = offices?.find((o) => o.id === officeId) ?? offices?.[0]
+  const chooseOffice = (id: string) => {
+    localStorage.setItem(officeKey, id)
+    setOfficeId(id)
+  }
+  const officeProps = { office, offices, chooseOffice, reloadOffices }
   const tab = (to: string, label: string, active: boolean) => (
     <Link to={to} aria-current={active ? 'page' : undefined}>{label}</Link>
   )
@@ -48,11 +59,11 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
       ) : section === 'skills' ? (
         <Skills base={base} selected={id} />
       ) : section === 'team' ? (
-        <Team base={base} selected={id} />
+        <Team base={base} selected={id} {...officeProps} />
       ) : section === 'settings' ? (
         <Settings base={base} />
       ) : (
-        <Tasks base={base} taskId={section === 'tasks' ? id : undefined} tasks={tasks} reloadTasks={reloadTasks} />
+        <Tasks base={base} taskId={section === 'tasks' ? id : undefined} tasks={tasks} reloadTasks={reloadTasks} {...officeProps} />
       )}
     </main>
   )

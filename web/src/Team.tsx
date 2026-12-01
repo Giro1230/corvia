@@ -2,15 +2,24 @@ import { useState, type FormEvent } from 'react'
 import { api, type Agent, type Library, type Runner } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
+import { OfficeBar, type OfficeProps } from './OfficeBar'
 
 const CLIS = ['claude', 'codex', 'agy']
 
-export function Team({ base, selected }: { base: string; selected?: string }) {
-  const [agents, reload] = usePoll<Agent[]>(`${base}/agents`, 0)
+export function Team({ base, selected, ...officeProps }: { base: string; selected?: string } & OfficeProps) {
+  const q = officeProps.office ? `?office=${officeProps.office.id}` : null
+  // agents of the selected office; `null` until offices load
+  const agentUrl = (name?: string) => q && `${base}/agents${name ? `/${encodeURIComponent(name)}` : ''}${q}`
+  const [agents, reload] = usePoll<Agent[]>(agentUrl(), 0)
+  const onSaved = () => {
+    reload()
+    officeProps.reloadOffices()
+  }
 
   return (
     <div className="layout">
       <aside>
+        <OfficeBar base={base} {...officeProps} />
         <section>
           <h3>팀원</h3>
           <ul className="tasks">
@@ -35,10 +44,10 @@ export function Team({ base, selected }: { base: string; selected?: string }) {
         <Link to="/team/new" className="button ghost">+ 새 에이전트</Link>
       </aside>
       <section className="detail">
-        {selected === 'new' ? (
-          <Editor key="new" base={base} onSaved={reload} />
+        {!q ? null : selected === 'new' ? (
+          <Editor key={`new${q}`} base={base} agentUrl={agentUrl} onSaved={onSaved} />
         ) : selected ? (
-          <Existing key={selected} base={base} name={selected} onSaved={reload} />
+          <Existing key={selected + q} base={base} agentUrl={agentUrl} name={selected} onSaved={onSaved} />
         ) : (
           <div className="empty">
             <h2>팀원을 골라 역할을 바꿔 보세요</h2>
@@ -50,12 +59,24 @@ export function Team({ base, selected }: { base: string; selected?: string }) {
   )
 }
 
-function Existing({ base, name, onSaved }: { base: string; name: string; onSaved: () => void }) {
-  const [agent] = usePoll<Agent>(`${base}/agents/${encodeURIComponent(name)}`, 0)
-  return agent ? <Editor base={base} initial={agent} onSaved={onSaved} /> : null
+type AgentUrl = (name?: string) => string | null
+
+function Existing({ base, agentUrl, name, onSaved }: { base: string; agentUrl: AgentUrl; name: string; onSaved: () => void }) {
+  const [agent] = usePoll<Agent>(agentUrl(name), 0)
+  return agent ? <Editor base={base} agentUrl={agentUrl} initial={agent} onSaved={onSaved} /> : null
 }
 
-function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onSaved: () => void }) {
+function Editor({
+  base,
+  agentUrl,
+  initial,
+  onSaved,
+}: {
+  base: string
+  agentUrl: AgentUrl
+  initial?: Agent
+  onSaved: () => void
+}) {
   const isNew = !initial
   const [a, setA] = useState<Agent>(
     initial ?? {
@@ -95,7 +116,7 @@ function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onS
     e.preventDefault()
     setError('')
     try {
-      const path = isNew ? `${base}/agents` : `${base}/agents/${encodeURIComponent(a.name)}`
+      const path = (isNew ? agentUrl() : agentUrl(a.name))!
       const res = await api<Agent>(isNew ? 'POST' : 'PUT', path, a)
       setA(res)
       setSaved(true)
@@ -109,7 +130,7 @@ function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onS
   async function remove() {
     if (!confirm(`${a.name}을(를) 삭제할까요? 지난 작업 기록은 남습니다.`)) return
     try {
-      await api('DELETE', `${base}/agents/${encodeURIComponent(a.name)}`)
+      await api('DELETE', agentUrl(a.name)!)
       onSaved()
       navigate('/team')
     } catch (err) {

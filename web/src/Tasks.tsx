@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent,
 import { api, type Agent, type Project, type Runner, type Status, type TaskDetail, type TaskRow } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
+import type { OfficeProps } from './OfficeBar'
 
 // Loaded on first use: markdown + code highlighting is most of the bundle.
 const Markdown = lazy(() => import('./Markdown'))
@@ -39,14 +40,17 @@ export function Tasks({
   taskId,
   tasks,
   reloadTasks,
+  office,
+  offices,
+  chooseOffice,
 }: {
   base: string
   taskId?: string
   tasks?: TaskRow[]
   reloadTasks: () => void
-}) {
+} & OfficeProps) {
   const [runners] = usePoll<Runner[]>(`${base}/runners`, 5000)
-  const [agents] = usePoll<Agent[]>(`${base}/agents`, 0)
+  const [agents] = usePoll<Agent[]>(office ? `${base}/agents?office=${office.id}` : null, 0)
   const online = runners?.filter((r) => r.online).length ?? 0
 
   return (
@@ -61,15 +65,26 @@ export function Tasks({
             <p className="muted small"><span className="dot on" /> 러너 {online}개 연결됨</p>
           )}
         </section>
+        {(offices?.length ?? 0) > 1 && (
+          <label className="small">
+            <span className="sr-only">오피스</span>
+            <select value={office?.id ?? ''} onChange={(e) => chooseOffice(e.target.value)}>
+              {offices?.map((o) => (
+                <option key={o.id} value={o.id}>{o.name}에 맡기기</option>
+              ))}
+            </select>
+          </label>
+        )}
         <Composer
           base={base}
+          office={office?.id}
           onCreated={(id) => {
             reloadTasks()
             navigate(`/tasks/${id}`)
           }}
         />
         <section>
-          <h3>팀 <Link to="/team" className="small">편집</Link></h3>
+          <h3>{office?.name ?? '팀'} <Link to="/team" className="small">편집</Link></h3>
           <ul className="plain chips">
             {agents?.map((a) => (
               <li key={a.name} title={a.description}>
@@ -112,7 +127,7 @@ export function Tasks({
   )
 }
 
-function Composer({ base, onCreated }: { base: string; onCreated: (id: string) => void }) {
+function Composer({ base, office, onCreated }: { base: string; office?: string; onCreated: (id: string) => void }) {
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
   const [projects] = usePoll<Project[]>(`${base}/projects`, 10000)
@@ -123,7 +138,7 @@ function Composer({ base, onCreated }: { base: string; onCreated: (id: string) =
     const [runner_id, name] = projectKey.split('/')
     const project = projectKey ? { runner_id, name } : undefined
     try {
-      const { id } = await api<{ id: string }>('POST', `${base}/tasks`, { body, project })
+      const { id } = await api<{ id: string }>('POST', `${base}/tasks`, { body, project, office })
       setBody('')
       onCreated(id)
     } catch (err) {
@@ -220,6 +235,7 @@ function Detail({ path }: { path: string }) {
       )}
       <p className="muted small">
         {time(task.created_at)}
+        {task.office && ` · ${task.office}`}
         {task.runner && ` · 러너 ${task.runner}`}
         {task.started_at && task.finished_at && ` · ${secs(task.started_at, task.finished_at)}`}
       </p>

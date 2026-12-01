@@ -54,6 +54,7 @@ export type TaskRow = {
   body: string
   status: Status
   project: string | null
+  office: string | null
   created_at: number
   updated_at: number
   review_failed: boolean
@@ -81,6 +82,7 @@ export type TaskDetail = {
   error: string | null
   runner: string | null
   project: string | null
+  office: string | null
   branch: string | null
   base_branch: string | null
   diff_stat: string | null
@@ -98,3 +100,6 @@ export type TaskDetail = {
 export type WorkspaceSkill = { name: string; description: string; body: string; source: string | null; updated_at: number }
 export type InstalledSkill = { name: string; description: string; cli: string; runners: string[] }
 export type Library = { workspace: WorkspaceSkill[]; installed: InstalledSkill[] }
+
+export type Office = { id: string; name: string; template: string | null; agents: number }
+export type Preset = { key: string; name: string; description: string; agents: string[] }

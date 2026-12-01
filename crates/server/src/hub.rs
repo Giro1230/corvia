@@ -311,8 +311,8 @@ pub async fn fail_running(
     Ok(())
 }
 
-pub async fn load_agents(db: &PgPool, workspace_id: Uuid) -> Result<Vec<Agent>, sqlx::Error> {
-    Ok(crate::agents::load(db, workspace_id)
+pub async fn load_agents(db: &PgPool, office_id: Uuid) -> Result<Vec<Agent>, sqlx::Error> {
+    Ok(crate::agents::load(db, office_id)
         .await?
         .into_iter()
         .map(|a| a.agent)
@@ -332,19 +332,28 @@ async fn fail_queued(db: &PgPool, run_id: Uuid, error: &str) -> Result<(), sqlx:
 /// the runner that owns the project (it waits while that runner is offline).
 /// Agents whose CLI the runner lacks are left out (and noted); no orchestrator means the run fails.
 pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), sqlx::Error> {
-    let queued: Vec<(Uuid, String, Option<Uuid>, Option<String>)> = sqlx::query_as(
-        "SELECT r.id, t.body, t.project_runner_id, t.project_name FROM runs r JOIN tasks t ON t.id = r.task_id
+    type Queued = (Uuid, String, Option<Uuid>, Option<String>, Option<Uuid>);
+    let queued: Vec<Queued> = sqlx::query_as(
+        "SELECT r.id, t.body, t.project_runner_id, t.project_name,
+                COALESCE(t.office_id, (SELECT id FROM offices WHERE workspace_id = $1 ORDER BY created_at LIMIT 1))
+         FROM runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.workspace_id = $1 AND r.status = 'queued' ORDER BY r.created_at",
     )
     .bind(workspace_id)
     .fetch_all(&st.db)
     .await?;
-    if queued.is_empty() {
-        return Ok(());
-    }
-    let agents = load_agents(&st.db, workspace_id).await?;
+    // each office's team, loaded once
+    let mut teams: HashMap<Uuid, Vec<Agent>> = HashMap::new();
 
-    for (run_id, task, project_runner, project) in queued {
+    for (run_id, task, project_runner, project, office) in queued {
+        let Some(office) = office else {
+            fail_queued(&st.db, run_id, "오피스가 없습니다").await?;
+            continue;
+        };
+        if let std::collections::hash_map::Entry::Vacant(e) = teams.entry(office) {
+            e.insert(load_agents(&st.db, office).await?);
+        }
+        let agents = &teams[&office];
         let target = match (&project, project_runner) {
             (None, _) => st.hub.pick(workspace_id),
             (Some(_), Some(rid)) => st.hub.get(rid).map(|c| (rid, c)),

@@ -1,7 +1,7 @@
-//! Team editing: agents CRUD and the skills runners have installed.
-use crate::{auth::Member, ApiError, AppState};
+//! Team editing: agents CRUD within an office (`?office=<id>`, default office if absent).
+use crate::{auth::Member, offices, ApiError, AppState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::get,
     Json, Router,
@@ -61,20 +61,30 @@ impl From<Row> for AgentOut {
     }
 }
 
-/// The workspace's team, orchestrator first. Also what gets dispatched to runners.
-pub async fn load(db: &sqlx::PgPool, workspace_id: Uuid) -> Result<Vec<AgentOut>, sqlx::Error> {
+/// An office's team, orchestrator first. Also what gets dispatched to runners.
+pub async fn load(db: &sqlx::PgPool, office_id: Uuid) -> Result<Vec<AgentOut>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
-         FROM agents WHERE workspace_id = $1 ORDER BY name = 'orchestrator' DESC, name",
+         FROM agents WHERE office_id = $1 ORDER BY name = 'orchestrator' DESC, name",
     )
-    .bind(workspace_id)
+    .bind(office_id)
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(AgentOut::from).collect())
 }
 
-async fn list(State(st): State<AppState>, m: Member) -> Result<Json<Vec<AgentOut>>, ApiError> {
-    Ok(Json(load(&st.db, m.workspace_id).await?))
+#[derive(Deserialize)]
+struct OfficeQ {
+    office: Option<Uuid>,
+}
+
+async fn list(
+    State(st): State<AppState>,
+    m: Member,
+    Query(q): Query<OfficeQ>,
+) -> Result<Json<Vec<AgentOut>>, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
+    Ok(Json(load(&st.db, office).await?))
 }
 
 fn not_found() -> ApiError {
@@ -85,12 +95,14 @@ async fn one(
     State(st): State<AppState>,
     m: Member,
     Path((_, name)): Path<(Uuid, String)>,
+    Query(q): Query<OfficeQ>,
 ) -> Result<Json<AgentOut>, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     let row: Row = sqlx::query_as(
         "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
-         FROM agents WHERE workspace_id = $1 AND name = $2",
+         FROM agents WHERE office_id = $1 AND name = $2",
     )
-    .bind(m.workspace_id)
+    .bind(office)
     .bind(&name)
     .fetch_optional(&st.db)
     .await?
@@ -98,8 +110,9 @@ async fn one(
     Ok(Json(row.into()))
 }
 
+/// An agent as the API and office exports carry it.
 #[derive(Deserialize)]
-struct Input {
+pub(crate) struct Input {
     name: String,
     #[serde(default)]
     description: String,
@@ -124,7 +137,7 @@ pub(crate) fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
 }
 
 /// Normalizes and checks an agent. Values end up in CLI arguments, so they are strict.
-fn validate(i: Input) -> Result<Agent, String> {
+pub(crate) fn validate(i: Input) -> Result<Agent, String> {
     let name = i.name.trim().to_string();
     if !slug_ok(&name, 32, "") {
         return Err("이름은 영문 소문자 · 숫자 · - · _ 로 32자 이내".into());
@@ -186,12 +199,14 @@ fn bad(msg: String) -> ApiError {
 async fn create(
     State(st): State<AppState>,
     m: Member,
+    Query(q): Query<OfficeQ>,
     Json(i): Json<Input>,
 ) -> Result<(StatusCode, Json<AgentOut>), ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     let a = validate(i).map_err(bad)?;
     let res = sqlx::query(
-        "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona, review)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review)
+         VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(m.workspace_id)
     .bind(&a.name)
@@ -202,6 +217,7 @@ async fn create(
     .bind(a.timeout_secs.map(|t| t as i32))
     .bind(&a.persona)
     .bind(a.review)
+    .bind(office)
     .execute(&st.db)
     .await;
     match res {
@@ -226,16 +242,18 @@ async fn update(
     State(st): State<AppState>,
     m: Member,
     Path((_, name)): Path<(Uuid, String)>,
+    Query(q): Query<OfficeQ>,
     Json(mut i): Json<Input>,
 ) -> Result<Json<AgentOut>, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     i.name = name;
     let a = validate(i).map_err(bad)?;
     let version: i32 = sqlx::query_scalar(
         "UPDATE agents SET description = $3, cli = $4, model = $5, skills = $6, timeout_secs = $7, persona = $8,
                 review = $9, version = version + 1, updated_at = now()
-         WHERE workspace_id = $1 AND name = $2 RETURNING version",
+         WHERE office_id = $1 AND name = $2 RETURNING version",
     )
-    .bind(m.workspace_id)
+    .bind(office)
     .bind(&a.name)
     .bind(&a.description)
     .bind(&a.cli)
@@ -254,14 +272,16 @@ async fn remove(
     State(st): State<AppState>,
     m: Member,
     Path((_, name)): Path<(Uuid, String)>,
+    Query(q): Query<OfficeQ>,
 ) -> Result<StatusCode, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     if name == ORCHESTRATOR {
         return Err(bad(
             "orchestrator는 작업 분배에 필요해서 삭제할 수 없습니다".into(),
         ));
     }
-    let n = sqlx::query("DELETE FROM agents WHERE workspace_id = $1 AND name = $2")
-        .bind(m.workspace_id)
+    let n = sqlx::query("DELETE FROM agents WHERE office_id = $1 AND name = $2")
+        .bind(office)
         .bind(&name)
         .execute(&st.db)
         .await?

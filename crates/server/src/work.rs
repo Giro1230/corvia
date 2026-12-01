@@ -116,6 +116,9 @@ struct NewTask {
     /// Run in this project: agents may edit files, and the result waits for review.
     #[serde(default)]
     project: Option<ProjectRef>,
+    /// The team to give it to; the default office when absent.
+    #[serde(default)]
+    office: Option<Uuid>,
 }
 
 const MAX_TASK_CHARS: usize = 20_000;
@@ -148,16 +151,18 @@ async fn create_task(
             ));
         }
     }
+    let office = crate::offices::resolve(&st.db, m.workspace_id, req.office).await?;
     let mut tx = st.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name, office_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(m.workspace_id)
     .bind(body)
     .bind(user.id)
     .bind(req.project.as_ref().map(|p| p.runner_id))
     .bind(req.project.as_ref().map(|p| p.name.as_str()))
+    .bind(office)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO runs (task_id, workspace_id) VALUES ($1, $2)")
@@ -176,6 +181,7 @@ struct TaskRow {
     body: String,
     status: String,
     project: Option<String>,
+    office: Option<String>,
     created_at: f64,
     /// When the latest run last changed.
     updated_at: f64,
@@ -204,6 +210,7 @@ macro_rules! review_failed_sql {
 async fn list_tasks(State(st): State<AppState>, m: Member) -> Result<Json<Vec<TaskRow>>, ApiError> {
     let mut rows: Vec<TaskRow> = sqlx::query_as(concat!(
         "SELECT t.id, t.body, r.status, t.project_name AS project, t.project_runner_id,
+                (SELECT name FROM offices WHERE id = t.office_id) AS office,
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM COALESCE(r.finished_at, r.started_at, r.created_at))::float8 AS updated_at,
                 r.dismissed_at IS NOT NULL AS dismissed, ",
@@ -263,6 +270,7 @@ struct TaskDetail {
     error: Option<String>,
     runner: Option<String>,
     project: Option<String>,
+    office: Option<String>,
     branch: Option<String>,
     base_branch: Option<String>,
     diff_stat: Option<String>,
@@ -315,7 +323,8 @@ async fn get_task(
 ) -> Result<Json<TaskDetail>, ApiError> {
     let mut task: TaskDetail = sqlx::query_as(
         concat!("SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
-                t.project_name AS project, r.branch, r.base_branch, r.diff_stat, r.diff, r.result, r.pr_url, ",
+                t.project_name AS project, (SELECT name FROM offices WHERE id = t.office_id) AS office,
+                r.branch, r.base_branch, r.diff_stat, r.diff, r.result, r.pr_url, ",
                 review_failed_sql!(), " AS review_failed,
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM r.started_at)::float8 AS started_at,
