@@ -1,4 +1,5 @@
 //! Crew server: REST API + static web. AGPL-3.0-only.
+mod agents;
 mod api;
 mod auth;
 mod hub;
@@ -52,7 +53,10 @@ pub async fn needs_setup(db: &PgPool) -> Result<bool, sqlx::Error> {
 pub fn app(state: AppState, web_dir: &str) -> Router {
     let spa = ServeDir::new(web_dir).fallback(ServeFile::new(format!("{web_dir}/index.html")));
     Router::new()
-        .nest("/api", api::routes().merge(work::routes()))
+        .nest(
+            "/api",
+            api::routes().merge(work::routes()).merge(agents::routes()),
+        )
         .fallback_service(spa)
         .with_state(state)
 }
@@ -91,6 +95,9 @@ impl IntoResponse for ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
         eprintln!("db error: {e}");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "서버 오류가 발생했습니다",
+        )
     }
 }

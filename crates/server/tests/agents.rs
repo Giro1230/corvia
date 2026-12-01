@@ -1,0 +1,126 @@
+mod common;
+use common::{call, setup_admin};
+use crew_server::{app, AppState};
+use serde_json::json;
+use sqlx::PgPool;
+
+#[sqlx::test(migrations = "./migrations")]
+async fn edit_team(db: PgPool) {
+    crew_server::prepare(&db).await.unwrap();
+    let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
+    let (cookie, ws) = setup_admin(&router, "t").await;
+    let c = Some(cookie.as_str());
+    let agents = format!("/api/w/{ws}/agents");
+
+    let list = call(&router, "GET", &agents, c, None).await.2;
+    assert_eq!(list[0]["name"], "orchestrator"); // listed first
+    assert_eq!(list.as_array().unwrap().len(), 4);
+
+    // create, duplicate, invalid
+    let qa = json!({"name": "qa", "cli": "codex", "model": "gpt-6", "persona": "테스트만 쓴다", "skills": ["tdd"]});
+    let (status, _, body) = call(&router, "POST", &agents, c, Some(qa.clone())).await;
+    assert_eq!((status, body["version"].as_i64()), (201, Some(1)));
+    assert_eq!(call(&router, "POST", &agents, c, Some(qa)).await.0, 409);
+    let bad = json!({"name": "x", "cli": "claude", "model": "--yolo", "persona": "p"});
+    let (status, _, body) = call(&router, "POST", &agents, c, Some(bad)).await;
+    assert_eq!(status, 400);
+    assert!(body["error"].as_str().unwrap().contains("모델"));
+
+    // update bumps version, name comes from the path
+    let edit = json!({"name": "ignored", "cli": "claude", "persona": "새 페르소나", "skills": []});
+    let body = call(&router, "PUT", &format!("{agents}/qa"), c, Some(edit))
+        .await
+        .2;
+    assert_eq!(
+        (
+            body["name"].as_str(),
+            body["cli"].as_str(),
+            body["version"].as_i64()
+        ),
+        (Some("qa"), Some("claude"), Some(2))
+    );
+    assert_eq!(
+        call(&router, "GET", &format!("{agents}/qa"), c, None)
+            .await
+            .2["persona"],
+        "새 페르소나"
+    );
+    assert_eq!(
+        call(
+            &router,
+            "PUT",
+            &format!("{agents}/ghost"),
+            c,
+            Some(json!({"name": "", "cli": "claude", "persona": "p"}))
+        )
+        .await
+        .0,
+        404
+    );
+
+    // delete; orchestrator is protected
+    assert_eq!(
+        call(
+            &router,
+            "DELETE",
+            &format!("{agents}/orchestrator"),
+            c,
+            None
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        call(&router, "DELETE", &format!("{agents}/qa"), c, None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        call(&router, "GET", &format!("{agents}/qa"), c, None)
+            .await
+            .0,
+        404
+    );
+
+    // another workspace's agents are unreachable
+    let other: uuid::Uuid =
+        sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ('o') RETURNING id")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        call(&router, "GET", &format!("/api/w/{other}/agents"), c, None)
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        call(
+            &router,
+            "DELETE",
+            &format!("/api/w/{other}/agents/coder"),
+            c,
+            None
+        )
+        .await
+        .0,
+        404
+    );
+
+    // installed skills come from runner hellos
+    sqlx::query("INSERT INTO runners (workspace_id, name, token_hash, info) VALUES ($1::uuid, 'pc', 'h', $2)")
+        .bind(&ws)
+        .bind(json!({"skills": [{"cli": "claude", "name": "tdd", "description": "tests first"}]}))
+        .execute(&db)
+        .await
+        .unwrap();
+    let skills = call(&router, "GET", &format!("/api/w/{ws}/skills"), c, None)
+        .await
+        .2;
+    assert_eq!(
+        skills,
+        json!([{"name": "tdd", "description": "tests first", "cli": "claude", "runners": ["pc"]}])
+    );
+}

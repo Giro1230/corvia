@@ -91,7 +91,7 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, ApiError> {
-        let unauthorized = || ApiError::new(StatusCode::UNAUTHORIZED, "login required");
+        let unauthorized = || ApiError::new(StatusCode::UNAUTHORIZED, "로그인이 필요합니다");
         let token = session_token(parts).ok_or_else(unauthorized)?;
         let id: Uuid = sqlx::query_scalar(
             "SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now()",
@@ -117,7 +117,7 @@ impl FromRequestParts<AppState> for Member {
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, ApiError> {
         let user = CurrentUser::from_request_parts(parts, st).await?;
-        let not_found = || ApiError::new(StatusCode::NOT_FOUND, "workspace not found");
+        let not_found = || ApiError::new(StatusCode::NOT_FOUND, "워크스페이스를 찾을 수 없습니다");
         let Path(params): Path<std::collections::HashMap<String, String>> =
             Path::from_request_parts(parts, st)
                 .await

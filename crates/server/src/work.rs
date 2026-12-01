@@ -6,7 +6,6 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use crew_core::agent::Agent;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -20,7 +19,6 @@ pub fn routes() -> Router<AppState> {
             "/w/{workspace_id}/runners/{runner_id}",
             delete(delete_runner),
         )
-        .route("/w/{workspace_id}/agents", get(list_agents))
         .route("/w/{workspace_id}/tasks", get(list_tasks).post(create_task))
         .route("/w/{workspace_id}/tasks/{task_id}", get(get_task))
 }
@@ -80,7 +78,10 @@ async fn delete_runner(
     .fetch_one(&st.db)
     .await?;
     if !exists {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "runner not found"));
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "러너를 찾을 수 없습니다",
+        ));
     }
     st.hub.kick(runner_id);
     hub::fail_running(&st.db, Some(runner_id), "runner removed").await?;
@@ -89,10 +90,6 @@ async fn delete_runner(
         .execute(&st.db)
         .await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn list_agents(State(st): State<AppState>, m: Member) -> Result<Json<Vec<Agent>>, ApiError> {
-    Ok(Json(hub::load_agents(&st.db, m.workspace_id).await?))
 }
 
 #[derive(Deserialize)]
@@ -112,7 +109,7 @@ async fn create_task(
     if body.is_empty() || body.chars().count() > MAX_TASK_CHARS {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "task must be 1-20000 characters",
+            "작업 내용은 1~20000자여야 합니다",
         ));
     }
     let mut tx = st.db.begin().await?;
@@ -201,7 +198,7 @@ async fn get_task(
     .bind(m.workspace_id)
     .fetch_optional(&st.db)
     .await?
-    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "task not found"))?;
+    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "작업을 찾을 수 없습니다"))?;
     task.steps = sqlx::query_as(
         "SELECT idx, agent_name, agent_snapshot, instruction, output, status,
                 extract(epoch FROM started_at)::float8 AS started_at,

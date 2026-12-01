@@ -1,0 +1,186 @@
+import { useState, type FormEvent } from 'react'
+import { api, type Agent, type Runner } from './api'
+import { errorText, navigate, usePoll } from './hooks'
+import { Link } from './Link'
+
+const CLIS = ['claude', 'codex', 'agy']
+type Skill = { name: string; description: string; cli: string; runners: string[] }
+
+export function Team({ base, selected }: { base: string; selected?: string }) {
+  const [agents, reload] = usePoll<Agent[]>(`${base}/agents`, 0)
+
+  return (
+    <div className="layout">
+      <aside>
+        <section>
+          <h3>팀원</h3>
+          <ul className="tasks">
+            {agents?.map((a) => (
+              <li key={a.name}>
+                <Link to={`/team/${a.name}`} className={`row ${a.name === selected ? 'active' : ''}`}>
+                  <span className="grow">
+                    {a.name}
+                    <span className="muted small"> {a.cli}{a.model ? ` · ${a.model}` : ''}</span>
+                  </span>
+                  <span className="muted small">v{a.version}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <Link to="/team/new" className="button ghost">+ 새 에이전트</Link>
+      </aside>
+      <section className="detail">
+        {selected === 'new' ? (
+          <Editor key="new" base={base} onSaved={reload} />
+        ) : selected ? (
+          <Existing key={selected} base={base} name={selected} onSaved={reload} />
+        ) : (
+          <div className="empty">
+            <h2>팀원을 골라 역할을 바꿔 보세요</h2>
+            <p className="muted">CLI · 모델 · 페르소나 · 스킬을 바꾸면 다음 작업부터 적용됩니다. 지난 작업 기록은 그대로 남습니다.</p>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function Existing({ base, name, onSaved }: { base: string; name: string; onSaved: () => void }) {
+  const [agent] = usePoll<Agent>(`${base}/agents/${encodeURIComponent(name)}`, 0)
+  return agent ? <Editor base={base} initial={agent} onSaved={onSaved} /> : null
+}
+
+function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onSaved: () => void }) {
+  const isNew = !initial
+  const [a, setA] = useState<Agent>(
+    initial ?? { name: '', cli: 'claude', model: null, description: '', skills: [], persona: '', version: 0, timeout_secs: null },
+  )
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [runners] = usePoll<Runner[]>(`${base}/runners`, 0)
+  const [skills] = usePoll<Skill[]>(`${base}/skills`, 0)
+  const set = (patch: Partial<Agent>) => {
+    setA({ ...a, ...patch })
+    setSaved(false)
+  }
+
+  const runnerClis = new Set(runners?.flatMap((r) => r.info.clis?.map((c) => c.name) ?? []))
+  const cliMissing = runners && !runnerClis.has(a.cli)
+  const known = new Set(skills?.map((s) => s.name))
+  const missingSkills = a.skills.filter((s) => skills && !known.has(s))
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    try {
+      const path = isNew ? `${base}/agents` : `${base}/agents/${encodeURIComponent(a.name)}`
+      const res = await api<Agent>(isNew ? 'POST' : 'PUT', path, a)
+      setA(res)
+      setSaved(true)
+      onSaved()
+      if (isNew) navigate(`/team/${res.name}`)
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
+  async function remove() {
+    if (!confirm(`${a.name}을(를) 삭제할까요? 지난 작업 기록은 남습니다.`)) return
+    try {
+      await api('DELETE', `${base}/agents/${encodeURIComponent(a.name)}`)
+      onSaved()
+      navigate('/team')
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
+  const toggleSkill = (name: string) =>
+    set({ skills: a.skills.includes(name) ? a.skills.filter((s) => s !== name) : [...a.skills, name] })
+
+  return (
+    <form className="editor" onSubmit={save}>
+      <div className="title">
+        <h2>{isNew ? '새 에이전트' : a.name}</h2>
+        {!isNew && <span className="muted small">v{a.version}</span>}
+      </div>
+
+      {isNew && (
+        <label>
+          이름 <span className="muted small">영문 소문자 · 숫자 · - · _ (나중에 못 바꿈)</span>
+          <input required value={a.name} onChange={(e) => set({ name: e.target.value })} pattern="[a-z0-9_\-]{1,32}" />
+        </label>
+      )}
+      <label>
+        설명 <span className="muted small">팀장이 일을 나눌 때 보는 한 줄</span>
+        <input value={a.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} />
+      </label>
+
+      <div className="row-fields">
+        <label>
+          CLI
+          <select value={a.cli} onChange={(e) => set({ cli: e.target.value })}>
+            {CLIS.map((c) => (
+              <option key={c} value={c}>{c}{runners && !runnerClis.has(c) ? ' (러너에 없음)' : ''}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          모델 <span className="muted small">비우면 CLI 기본값</span>
+          <input value={a.model ?? ''} placeholder="예: opus, gpt-6" onChange={(e) => set({ model: e.target.value || null })} />
+        </label>
+        <label>
+          타임아웃(초)
+          <input
+            type="number"
+            min={10}
+            max={3600}
+            value={a.timeout_secs ?? ''}
+            placeholder="300"
+            onChange={(e) => set({ timeout_secs: e.target.value ? Number(e.target.value) : null })}
+          />
+        </label>
+      </div>
+      {cliMissing && (
+        <p className="note small">연결했던 어떤 러너에도 {a.cli}가 없습니다. 이 에이전트는 작업에서 빠집니다.</p>
+      )}
+
+      <fieldset>
+        <legend>스킬 <span className="muted small">러너에 설치된 스킬 문서를 프롬프트에 붙입니다</span></legend>
+        {skills?.length === 0 && <p className="muted small">러너가 보고한 스킬이 없습니다.</p>}
+        <div className="skills">
+          {skills?.map((s) => (
+            <label key={s.name} className="check" title={s.description}>
+              <input type="checkbox" checked={a.skills.includes(s.name)} onChange={() => toggleSkill(s.name)} />
+              {s.name} <span className="muted small">{s.cli}</span>
+            </label>
+          ))}
+        </div>
+        {missingSkills.length > 0 && (
+          <p className="note small">
+            러너에 없는 스킬: {missingSkills.join(', ')} — 이대로 실행하면 실패합니다.{' '}
+            <button type="button" className="ghost small" onClick={() => set({ skills: a.skills.filter((s) => known.has(s)) })}>
+              빼기
+            </button>
+          </p>
+        )}
+      </fieldset>
+
+      <label>
+        페르소나 <span className="muted small">이 에이전트의 역할과 말투</span>
+        <textarea required rows={10} value={a.persona} onChange={(e) => set({ persona: e.target.value })} />
+      </label>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button>{isNew ? '만들기' : '저장'}</button>
+        {saved && <span className="muted small" role="status">저장됨 · 다음 작업부터 적용</span>}
+        <span className="spacer" />
+        {!isNew && a.name !== 'orchestrator' && (
+          <button type="button" className="ghost danger" onClick={remove}>삭제</button>
+        )}
+      </div>
+    </form>
+  )
+}

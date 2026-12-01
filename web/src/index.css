@@ -123,3 +123,36 @@ summary { cursor: pointer; color: var(--muted); }
 .step.running { border-color: #6b5a2e; }
 .step.failed { border-color: #6b3434; }
 .instruction { margin: .5rem 0 0; color: var(--muted); }
+
+header nav { display: flex; gap: .25rem; margin-left: 1rem; }
+header nav a { color: var(--muted); text-decoration: none; padding: .35rem .7rem; border-radius: 8px; }
+header nav a:hover { color: var(--text); }
+header nav a[aria-current='page'] { color: var(--text); background: var(--panel); }
+a { color: var(--accent); }
+a.row { display: flex; align-items: center; gap: .5rem; padding: .5rem .6rem; border-radius: 8px; color: var(--text); text-decoration: none; }
+a.row:hover, a.row.active { background: var(--panel); }
+a.button { display: inline-block; text-align: center; text-decoration: none; padding: .5rem 1rem; border-radius: 8px; }
+a.button.ghost { color: var(--muted); border: 1px solid var(--line); }
+h3 a { text-transform: none; letter-spacing: 0; margin-left: .4rem; }
+.dot { display: inline-block; vertical-align: middle; }
+button.danger { color: var(--danger); border-color: #6b3434; }
+code { background: var(--bg); padding: .1rem .35rem; border-radius: 4px; font-size: .85em; }
+
+.page { max-width: 860px; padding: 1.5rem 2rem; display: grid; gap: 1.5rem; }
+.runners { display: grid; gap: 1rem; margin-top: 1rem; }
+table { margin-top: .75rem; border-collapse: collapse; font-size: .9rem; }
+td { padding: .2rem 1.5rem .2rem 0; }
+
+.editor { display: grid; gap: 1.1rem; max-width: 760px; }
+.row-fields { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 1rem; }
+@media (max-width: 700px) { .row-fields { grid-template-columns: 1fr; } }
+select {
+  padding: .6rem .7rem; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font: inherit;
+}
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem 1rem; margin: 0; display: grid; gap: .5rem; }
+legend { padding: 0 .35rem; font-size: .9rem; }
+.skills { display: flex; flex-wrap: wrap; gap: .4rem 1rem; max-height: 14rem; overflow: auto; }
+label.check { display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
+.actions { display: flex; align-items: center; gap: 1rem; }

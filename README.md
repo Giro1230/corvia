@@ -1,0 +1,124 @@
+# Crew
+
+이미 쓰고 있는 AI CLI(**Claude Code · Codex · Antigravity**)를 하나의 팀으로 묶어,
+역할 · 페르소나 · 스킬을 주고 일을 나눠 맡기는 셀프호스팅 웹 서비스.
+
+```
+[브라우저] ⇄ [crew server + Postgres]  ⇄ WebSocket ⇄  [내 PC: crew runner → claude / codex / agy]
+```
+
+- **API 키가 필요 없습니다.** 러너가 내 PC에서 내 로그인 그대로 CLI를 실행합니다.
+- **에이전트마다 다른 CLI · 모델**을 섞을 수 있습니다. 예: 팀장은 claude, 리서처는 agy, 리뷰어는 codex.
+- 누가 어떤 설정으로 무엇을 했는지 **단계별로 기록**됩니다.
+
+> 개발 중(MVP)입니다. 진행 상황과 설계는 [PLAN.md](PLAN.md)에 있습니다.
+
+## 빠른 시작
+
+### 준비물
+- [Docker](https://docs.docker.com/get-docker/) — 서버와 DB 실행
+- [Rust](https://rustup.rs) — 러너(`crew`) 설치
+- AI CLI 하나 이상, 로그인된 상태: `claude`, `codex`, `agy`
+
+### 1. 서버 실행
+
+```bash
+docker compose up -d
+```
+
+첫 실행 때 서버 로그에 일회용 설정 주소가 찍힙니다.
+
+```bash
+docker compose logs server | grep setup
+```
+
+```
+first-run setup: open /?setup=5af8… on this server
+```
+
+`http://localhost:3000/?setup=…` 를 열어 관리자 계정과 워크스페이스를 만듭니다.
+이 토큰이 없으면 아무도 관리자를 만들 수 없습니다.
+
+### 2. 러너 설치 · 연결 (AI CLI가 있는 PC에서)
+
+```bash
+cargo install --path crates/crew
+```
+
+웹의 **설정 → + 러너 연결**을 누르면 나오는 명령을 그대로 실행합니다.
+
+```bash
+crew runner login http://localhost:3000 ABCD-EFGH
+crew runner
+```
+
+`crew runner`를 켜 두는 동안 이 PC가 작업을 받습니다. 설정 화면에서 "연결됨"과 CLI 목록이 보이면 성공입니다.
+
+### 3. 첫 작업
+
+**작업** 화면에 할 일을 쓰고 **맡기기**(⌘↵).
+팀장(orchestrator)이 계획을 세워 팀원에게 나누고, 단계별 결과가 실시간으로 표시됩니다.
+
+## 팀 바꾸기
+
+**팀** 화면에서 에이전트마다 바꿀 수 있습니다.
+
+| 항목 | 설명 |
+|---|---|
+| CLI | `claude` · `codex` · `agy` |
+| 모델 | 비우면 CLI 기본값. 예: `opus`, `gpt-6` |
+| 페르소나 | 역할 · 말투 · 규칙 |
+| 스킬 | 러너에 설치된 `SKILL.md` 문서를 프롬프트에 붙임 |
+| 설명 | 팀장이 일을 나눌 때 보는 한 줄 |
+
+바꾼 설정은 **다음 작업부터** 적용되고, 지난 작업에는 실행 당시 설정이 그대로 남습니다.
+러너에 없는 CLI를 쓰는 에이전트는 그 작업에서 빠집니다(작업 화면에 표시).
+
+## 서버 없이 한 번만 돌려 보기
+
+```bash
+cargo run -- runner --local "Rust로 섭씨를 화씨로 바꾸는 함수를 짜고 리뷰해줘"
+```
+
+`agents/*.md` · `skills/*.md` 파일로 팀을 정의합니다. 설치된 CLI와 스킬 확인:
+
+```bash
+cargo run -- runner --scan
+```
+
+## 설정 (환경 변수)
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `DATABASE_URL` | (필수) | Postgres 연결 문자열 |
+| `CREW_ADDR` | `127.0.0.1:3000` | 서버 주소 (Docker에서는 `0.0.0.0:3000`) |
+| `CREW_WEB_DIR` | `web/dist` | 웹 빌드 폴더 |
+| `CREW_COOKIE_SECURE` | `false` | HTTPS 뒤에서는 `true` |
+| `CREW_SETUP_TOKEN` | 무작위 | 첫 설정 토큰을 직접 지정 |
+| `POSTGRES_PASSWORD` | `crew` | docker compose의 DB 비밀번호 |
+| `CREW_DB_PORT` | `5433` | docker compose DB의 로컬 포트 |
+| `CREW_RUNNER_CONFIG` | `~/.config/crew/runner.json` | 러너 토큰 파일 (러너를 여러 개 돌릴 때) |
+
+## 개발
+
+```bash
+docker compose up -d db
+DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew cargo run -- server
+cd web && npm install && npm run dev   # http://localhost:5173, /api는 :3000으로 프록시
+```
+
+테스트 (Postgres 필요):
+
+```bash
+DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew cargo test
+```
+
+| 폴더 | 내용 | 라이선스 |
+|---|---|---|
+| `crates/core` | 에이전트 파일 · 프롬프트 · 서버↔러너 프로토콜 | MIT |
+| `crates/runner` | CLI 실행 · 스캔 · 서버 연결 | MIT |
+| `crates/server` | API · 인증 · 러너 허브 · 작업 큐 | AGPL-3.0 |
+| `crates/crew` | `crew server` / `crew runner` 실행 파일 | AGPL-3.0 |
+| `web` | React 웹 | AGPL-3.0 |
+
+각 AI CLI는 **본인 계정으로, 본인 PC에서** 실행됩니다. 사용 전에 각 서비스의 이용약관을 확인하세요.

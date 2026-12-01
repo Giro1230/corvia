@@ -60,16 +60,16 @@ async fn setup(
     if Sha256::digest(req.token.trim()) != Sha256::digest(&*st.setup_token) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "invalid setup token (see server log)",
+            "설정 토큰이 맞지 않습니다 (서버 로그의 first-run setup 줄 확인)",
         ));
     }
     let email = req.email.trim().to_lowercase();
     let (name, workspace) = (req.name.trim(), req.workspace.trim());
     if !email.contains('@') || name.is_empty() || workspace.is_empty() {
-        return Err(bad("email, name and workspace are required"));
+        return Err(bad("이메일, 이름, 워크스페이스 이름을 입력하세요"));
     }
     if req.password.chars().count() < 8 {
-        return Err(bad("password must be at least 8 characters"));
+        return Err(bad("비밀번호는 8자 이상이어야 합니다"));
     }
     let hash = auth::hash_password(&req.password);
 
@@ -82,7 +82,10 @@ async fn setup(
         .fetch_one(&mut *tx)
         .await?;
     if any {
-        return Err(ApiError::new(StatusCode::CONFLICT, "already set up"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "이미 설정이 끝난 서버입니다",
+        ));
     }
     let user_id: Uuid = sqlx::query_scalar(
         "INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id",
@@ -129,7 +132,7 @@ async fn login(
     if !auth::verify_password(&req.password, row.as_ref().map(|r| r.1.as_str())) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "wrong email or password",
+            "이메일 또는 비밀번호가 맞지 않습니다",
         ));
     }
     Ok(with_cookie(

@@ -20,20 +20,29 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T
 }
 
-export type Agent = { name: string; cli: string; model: string | null; description: string; skills: string[] }
+export type Agent = {
+  name: string
+  cli: string
+  model: string | null
+  description: string
+  skills: string[]
+  persona: string
+  timeout_secs: number | null
+  version: number
+}
 export type Runner = {
   id: string
   name: string
   online: boolean
   last_seen: number | null
-  info: { clis?: { name: string; version: string }[]; skills?: unknown[] }
+  info: { clis?: { name: string; version: string }[]; skills?: unknown[]; version?: string }
 }
 export type Status = 'queued' | 'running' | 'done' | 'failed'
 export type TaskRow = { id: string; body: string; status: Status; created_at: number }
 export type Step = {
   idx: number
   agent_name: string
-  agent_snapshot: Agent | null
+  agent_snapshot: Omit<Agent, 'version'> | null
   instruction: string
   output: string | null
   status: 'running' | 'done' | 'failed'

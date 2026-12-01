@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from './api'
-import { Home } from './Home'
+import { Shell } from './Shell'
 
 type View = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'home'; me: Me }
 
@@ -29,7 +29,7 @@ export default function App() {
     case 'login':
       return <Login onDone={refresh} />
     case 'home':
-      return <Home me={view.me} onLogout={() => api('POST', '/logout').then(refresh)} />
+      return <Shell me={view.me} onLogout={() => api('POST', '/logout').then(refresh)} />
   }
 }
 

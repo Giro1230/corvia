@@ -1,0 +1,343 @@
+//! Team editing: agents CRUD and the skills runners have installed.
+use crate::{auth::Member, ApiError, AppState};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    routing::get,
+    Json, Router,
+};
+use crew_core::agent::Agent;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+pub const CLIS: [&str; 3] = ["claude", "codex", "agy"];
+const ORCHESTRATOR: &str = "orchestrator";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/w/{workspace_id}/agents", get(list).post(create))
+        .route(
+            "/w/{workspace_id}/agents/{name}",
+            get(one).put(update).delete(remove),
+        )
+        .route("/w/{workspace_id}/skills", get(installed_skills))
+}
+
+#[derive(Serialize)]
+struct AgentOut {
+    #[serde(flatten)]
+    agent: Agent,
+    version: i32,
+}
+
+type Row = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Vec<String>,
+    Option<i32>,
+    String,
+    i32,
+);
+
+fn out((name, description, cli, model, skills, timeout, persona, version): Row) -> AgentOut {
+    let agent = Agent {
+        name,
+        cli,
+        model,
+        description,
+        skills,
+        timeout_secs: timeout.map(|t| t as u64),
+        persona,
+    };
+    AgentOut { agent, version }
+}
+
+async fn list(State(st): State<AppState>, m: Member) -> Result<Json<Vec<AgentOut>>, ApiError> {
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, version
+         FROM agents WHERE workspace_id = $1 ORDER BY name = 'orchestrator' DESC, name",
+    )
+    .bind(m.workspace_id)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(rows.into_iter().map(out).collect()))
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "에이전트를 찾을 수 없습니다")
+}
+
+async fn one(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, name)): Path<(Uuid, String)>,
+) -> Result<Json<AgentOut>, ApiError> {
+    let row: Row = sqlx::query_as(
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, version
+         FROM agents WHERE workspace_id = $1 AND name = $2",
+    )
+    .bind(m.workspace_id)
+    .bind(&name)
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or_else(not_found)?;
+    Ok(Json(out(row)))
+}
+
+#[derive(Deserialize)]
+struct Input {
+    name: String,
+    #[serde(default)]
+    description: String,
+    cli: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    skills: Vec<String>,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
+    persona: String,
+}
+
+fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c) || extra.contains(c)
+        })
+}
+
+/// Normalizes and checks an agent. Values end up in CLI arguments, so they are strict.
+fn validate(i: Input) -> Result<Agent, String> {
+    let name = i.name.trim().to_string();
+    if !slug_ok(&name, 32, "") {
+        return Err("이름은 영문 소문자 · 숫자 · - · _ 로 32자 이내".into());
+    }
+    if !CLIS.contains(&i.cli.as_str()) {
+        return Err(format!("CLI는 {} 중 하나", CLIS.join(", ")));
+    }
+    let model = i
+        .model
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    if let Some(m) = &model {
+        let ok = m.len() <= 64
+            && m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
+            && !m.starts_with('-');
+        if !ok {
+            return Err("모델 이름에 쓸 수 없는 문자가 있습니다".into());
+        }
+    }
+    let mut skills: Vec<String> = i
+        .skills
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    skills.sort();
+    skills.dedup();
+    if skills.len() > 20 || skills.iter().any(|s| !slug_ok(s, 64, ".:")) {
+        return Err("스킬 이름이 올바르지 않습니다 (최대 20개)".into());
+    }
+    if i.timeout_secs.is_some_and(|t| !(10..=3600).contains(&t)) {
+        return Err("타임아웃은 10~3600초".into());
+    }
+    let persona = i.persona.trim().to_string();
+    if persona.is_empty() || persona.chars().count() > 20_000 {
+        return Err("페르소나는 1~20000자".into());
+    }
+    let description = i.description.trim().to_string();
+    if description.chars().count() > 200 {
+        return Err("설명은 200자 이내".into());
+    }
+    Ok(Agent {
+        name,
+        cli: i.cli,
+        model,
+        description,
+        skills,
+        timeout_secs: i.timeout_secs,
+        persona,
+    })
+}
+
+fn bad(msg: String) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, msg)
+}
+
+async fn create(
+    State(st): State<AppState>,
+    m: Member,
+    Json(i): Json<Input>,
+) -> Result<(StatusCode, Json<AgentOut>), ApiError> {
+    let a = validate(i).map_err(bad)?;
+    let res = sqlx::query(
+        "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(m.workspace_id)
+    .bind(&a.name)
+    .bind(&a.description)
+    .bind(&a.cli)
+    .bind(&a.model)
+    .bind(&a.skills)
+    .bind(a.timeout_secs.map(|t| t as i32))
+    .bind(&a.persona)
+    .execute(&st.db)
+    .await;
+    match res {
+        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => Err(
+            ApiError::new(StatusCode::CONFLICT, "같은 이름의 에이전트가 이미 있습니다"),
+        ),
+        r => {
+            r?;
+            Ok((
+                StatusCode::CREATED,
+                Json(AgentOut {
+                    agent: a,
+                    version: 1,
+                }),
+            ))
+        }
+    }
+}
+
+/// The name in the path identifies the agent; renaming isn't supported (delete + create).
+async fn update(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, name)): Path<(Uuid, String)>,
+    Json(mut i): Json<Input>,
+) -> Result<Json<AgentOut>, ApiError> {
+    i.name = name;
+    let a = validate(i).map_err(bad)?;
+    let version: i32 = sqlx::query_scalar(
+        "UPDATE agents SET description = $3, cli = $4, model = $5, skills = $6, timeout_secs = $7, persona = $8,
+                version = version + 1, updated_at = now()
+         WHERE workspace_id = $1 AND name = $2 RETURNING version",
+    )
+    .bind(m.workspace_id)
+    .bind(&a.name)
+    .bind(&a.description)
+    .bind(&a.cli)
+    .bind(&a.model)
+    .bind(&a.skills)
+    .bind(a.timeout_secs.map(|t| t as i32))
+    .bind(&a.persona)
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or_else(not_found)?;
+    Ok(Json(AgentOut { agent: a, version }))
+}
+
+async fn remove(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, name)): Path<(Uuid, String)>,
+) -> Result<StatusCode, ApiError> {
+    if name == ORCHESTRATOR {
+        return Err(bad(
+            "orchestrator는 작업 분배에 필요해서 삭제할 수 없습니다".into(),
+        ));
+    }
+    let n = sqlx::query("DELETE FROM agents WHERE workspace_id = $1 AND name = $2")
+        .bind(m.workspace_id)
+        .bind(&name)
+        .execute(&st.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, Default)]
+struct InstalledSkill {
+    name: String,
+    description: String,
+    cli: String,
+    runners: Vec<String>,
+}
+
+/// Skills reported by the workspace's runners in their last hello, merged by name.
+async fn installed_skills(
+    State(st): State<AppState>,
+    m: Member,
+) -> Result<Json<Vec<InstalledSkill>>, ApiError> {
+    let rows: Vec<(String, Value)> =
+        sqlx::query_as("SELECT name, info FROM runners WHERE workspace_id = $1")
+            .bind(m.workspace_id)
+            .fetch_all(&st.db)
+            .await?;
+    let mut by_name: BTreeMap<String, InstalledSkill> = BTreeMap::new();
+    for (runner, info) in rows {
+        for s in info["skills"].as_array().into_iter().flatten() {
+            let Some(name) = s["name"].as_str() else {
+                continue;
+            };
+            let e = by_name
+                .entry(name.to_string())
+                .or_insert_with(|| InstalledSkill {
+                    name: name.to_string(),
+                    description: s["description"]
+                        .as_str()
+                        .unwrap_or("")
+                        .chars()
+                        .take(200)
+                        .collect(),
+                    cli: s["cli"].as_str().unwrap_or("").to_string(),
+                    runners: vec![],
+                });
+            if !e.runners.contains(&runner) {
+                e.runners.push(runner.clone());
+            }
+        }
+    }
+    Ok(Json(by_name.into_values().collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(name: &str, cli: &str, model: Option<&str>) -> Input {
+        Input {
+            name: name.into(),
+            description: "d".into(),
+            cli: cli.into(),
+            model: model.map(Into::into),
+            skills: vec![" b ".into(), "a".into(), "a".into(), "".into()],
+            timeout_secs: None,
+            persona: " p ".into(),
+        }
+    }
+
+    #[test]
+    fn validation() {
+        let a = validate(input(" qa-bot ", "codex", Some(" gpt-6 "))).unwrap();
+        assert_eq!(
+            (a.name.as_str(), a.model.as_deref(), a.persona.as_str()),
+            ("qa-bot", Some("gpt-6"), "p")
+        );
+        assert_eq!(a.skills, ["a", "b"]);
+        assert_eq!(
+            validate(input("x", "claude", Some(""))).unwrap().model,
+            None
+        );
+
+        assert!(validate(input("Bad Name", "claude", None)).is_err());
+        assert!(validate(input("../x", "claude", None)).is_err());
+        assert!(validate(input("x", "bash", None)).is_err());
+        assert!(validate(input("x", "claude", Some("--dangerously-skip-permissions"))).is_err());
+        assert!(validate(input("x", "claude", Some("a b"))).is_err());
+        let mut i = input("x", "claude", None);
+        i.timeout_secs = Some(5);
+        assert!(validate(i).is_err());
+    }
+}
