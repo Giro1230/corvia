@@ -10,6 +10,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub fn routes() -> Router<AppState> {
@@ -39,6 +40,7 @@ struct SetupReq {
     name: String,
     password: String,
     workspace: String,
+    token: String,
 }
 
 fn bad(msg: &str) -> ApiError {
@@ -54,6 +56,13 @@ async fn setup(
     State(st): State<AppState>,
     Json(req): Json<SetupReq>,
 ) -> Result<Response, ApiError> {
+    // Compare digests so the check takes the same time however much matches.
+    if Sha256::digest(req.token.trim()) != Sha256::digest(&*st.setup_token) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "invalid setup token (see server log)",
+        ));
+    }
     let email = req.email.trim().to_lowercase();
     let (name, workspace) = (req.name.trim(), req.workspace.trim());
     if !email.contains('@') || name.is_empty() || workspace.is_empty() {

@@ -350,6 +350,7 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
 - `crates/server`(AGPL): axum + Postgres + sqlx 마이그레이션 (`users` · `workspaces` · `memberships` · `sessions`)
 - `crew server` 서브커맨드 (`DATABASE_URL`, `CREW_ADDR`, `CREW_WEB_DIR`, `CREW_COOKIE_SECURE`), 시작 시 마이그레이션 자동 적용
 - 첫 실행 시 관리자 계정 + 워크스페이스 생성 (동시 요청은 advisory lock으로 1건만 성공)
+  - **일회용 설정 토큰 필수**: 서버 시작 시 로그에 `/?setup=<토큰>` 출력 (`CREW_SETUP_TOKEN`으로 지정 가능). 설정 전 서버가 노출돼도 남이 관리자를 가져갈 수 없음
 - 로그인: argon2 비밀번호, 쿠키 세션(HttpOnly · SameSite=Lax, DB에는 토큰의 sha256만 저장), 없는 이메일도 같은 시간 소요
 - 테넌트 격리: 워크스페이스 API는 `Member` 추출기를 거쳐야만 접근, 멤버가 아니면 404
 - React(Vite + TS) 화면 3개: 첫 설정 / 로그인 / 빈 대시보드. 개발 중엔 Vite가 `/api`를 `:3000`으로 프록시

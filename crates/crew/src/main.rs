@@ -78,9 +78,17 @@ async fn serve() -> Result<(), String> {
     crew_server::migrate(&db)
         .await
         .map_err(|e| format!("migrate: {e}"))?;
+    let setup_token = crew_server::setup_token(std::env::var("CREW_SETUP_TOKEN").ok());
+    if crew_server::needs_setup(&db)
+        .await
+        .map_err(|e| format!("database: {e}"))?
+    {
+        println!("first-run setup: open /?setup={setup_token} on this server");
+    }
     let state = crew_server::AppState {
         db,
         secure_cookie: env("CREW_COOKIE_SECURE", "false") == "true",
+        setup_token,
     };
 
     let listener = tokio::net::TcpListener::bind(&addr)

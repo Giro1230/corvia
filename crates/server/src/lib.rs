@@ -14,6 +14,23 @@ use tower_http::services::{ServeDir, ServeFile};
 pub struct AppState {
     pub db: PgPool,
     pub secure_cookie: bool,
+    /// One-time secret required by first-run setup, so whoever reaches an
+    /// un-set-up server first can't claim admin. Printed to the server log.
+    pub setup_token: std::sync::Arc<str>,
+}
+
+/// `CREW_SETUP_TOKEN` if given, else random.
+pub fn setup_token(from_env: Option<String>) -> std::sync::Arc<str> {
+    from_env
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string())
+        .into()
+}
+
+pub async fn needs_setup(db: &PgPool) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM users)")
+        .fetch_one(db)
+        .await
 }
 
 pub fn app(state: AppState, web_dir: &str) -> Router {

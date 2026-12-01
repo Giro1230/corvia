@@ -44,6 +44,7 @@ async fn setup_login_and_tenant_isolation(db: PgPool) {
         AppState {
             db: db.clone(),
             secure_cookie: false,
+            setup_token: "s3cret".into(),
         },
         "/nonexistent",
     );
@@ -54,13 +55,31 @@ async fn setup_login_and_tenant_isolation(db: PgPool) {
         true
     );
     assert_eq!(call(&app, "GET", "/api/me", None, None).await.0, 401);
-    let short = json!({"email": "a@x.io", "name": "A", "password": "short", "workspace": "W"});
+    let short = json!({"email": "a@x.io", "name": "A", "password": "short", "workspace": "W", "token": "s3cret"});
     assert_eq!(
         call(&app, "POST", "/api/setup", None, Some(short)).await.0,
         400
     );
 
-    let admin = json!({"email": "Admin@X.io", "name": "Admin", "password": "correct horse", "workspace": "Dev"});
+    // without the setup token nobody can claim admin
+    let mut admin = json!({"email": "Admin@X.io", "name": "Admin", "password": "correct horse", "workspace": "Dev", "token": "guess"});
+    assert_eq!(
+        call(&app, "POST", "/api/setup", None, Some(admin.clone()))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call(&app, "POST", "/api/setup", None, Some(json!({})))
+            .await
+            .0,
+        422
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/setup", None, None).await.2["needs_setup"],
+        true
+    );
+    admin["token"] = json!(" s3cret ");
     let (status, cookie, _) = call(&app, "POST", "/api/setup", None, Some(admin.clone())).await;
     assert_eq!(status, 201);
     let cookie = cookie.unwrap();

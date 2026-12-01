@@ -61,10 +61,11 @@ function Field({ label, ...input }: { label: string } & React.InputHTMLAttribute
 }
 
 function Setup({ onDone }: { onDone: () => void }) {
-  const { onSubmit, error, busy } = useSubmit(
-    (f) => api('POST', '/setup', Object.fromEntries(f)),
-    onDone,
-  )
+  const urlToken = new URLSearchParams(location.search).get('setup') ?? ''
+  const { onSubmit, error, busy } = useSubmit(async (f) => {
+    await api('POST', '/setup', Object.fromEntries(f))
+    history.replaceState(null, '', '/') // drop the token from the address bar
+  }, onDone)
   return (
     <form className="card" onSubmit={onSubmit}>
       <h1>Crew 시작하기</h1>
@@ -73,6 +74,11 @@ function Setup({ onDone }: { onDone: () => void }) {
       <Field label="이메일" name="email" type="email" autoComplete="email" />
       <Field label="비밀번호 (8자 이상)" name="password" type="password" minLength={8} autoComplete="new-password" />
       <Field label="워크스페이스 이름" name="workspace" defaultValue="My Crew" />
+      {urlToken ? (
+        <input type="hidden" name="token" value={urlToken} />
+      ) : (
+        <Field label="설정 토큰 (서버 로그의 first-run setup 줄)" name="token" autoComplete="off" />
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={busy}>만들기</button>
     </form>
