@@ -279,8 +279,7 @@ async fn apply_task(
     .bind(m.workspace_id)
     .fetch_optional(&st.db)
     .await?;
-    let Some((run_id, Some(runner_id), Some(project), Some(branch), Some(base_branch))) = row
-    else {
+    let Some((run_id, Some(runner_id), Some(project), Some(_), Some(base_branch))) = row else {
         return Err(conflict("확인 대기 중인 변경이 없습니다"));
     };
     if !st.hub.is_online(runner_id) {
@@ -303,7 +302,6 @@ async fn apply_task(
         run_id: run_id.to_string(),
         action: req.action,
         project,
-        branch,
         base_branch,
     };
     if !st.hub.send(runner_id, msg) {

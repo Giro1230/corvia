@@ -375,7 +375,6 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     run_id,
                     action,
                     project,
-                    branch,
                     base_branch,
                 } => {
                     let result = match projects.get(&project) {
@@ -383,8 +382,8 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                             "project `{project}` is not registered on this runner"
                         )),
                         Some(repo) => match action {
-                            ApplyAction::Merge => git::merge(repo, &branch, &base_branch).await,
-                            ApplyAction::Discard => git::discard(repo, &branch).await,
+                            ApplyAction::Merge => git::merge(repo, &run_id, &base_branch).await,
+                            ApplyAction::Discard => git::discard(repo, &run_id).await,
                         },
                     };
                     let (ok, message) = match result {

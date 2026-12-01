@@ -329,17 +329,13 @@ async fn project_review_and_apply(db: PgPool) {
     );
     let ServerMsg::Apply {
         action,
-        branch,
         base_branch,
         ..
     } = recv(&mut runner).await
     else {
         panic!()
     };
-    assert_eq!(
-        (action, branch.as_str(), base_branch.as_str()),
-        (ApplyAction::Merge, "crew/abcd1234", "main")
-    );
+    assert_eq!((action, base_branch.as_str()), (ApplyAction::Merge, "main"));
     let fail = RunnerMsg::ApplyResult {
         run_id: run_id.clone(),
         action,

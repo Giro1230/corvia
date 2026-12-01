@@ -71,11 +71,11 @@ pub enum ServerMsg {
         #[serde(default)]
         project: Option<String>,
     },
+    /// The runner derives the branch from `run_id` itself; it never takes a branch name.
     Apply {
         run_id: String,
         action: ApplyAction,
         project: String,
-        branch: String,
         base_branch: String,
     },
 }

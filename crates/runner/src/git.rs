@@ -9,16 +9,40 @@ use std::{
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Commits made by Crew carry this identity, not the user's.
 const IDENTITY: [&str; 4] = ["-c", "user.name=Crew", "-c", "user.email=crew@localhost"];
+/// On every git call: no hooks, no fsmonitor, so config an agent (or anyone) wrote can't run code.
+const SAFE: [&str; 4] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+];
 const MAX_DIFF: usize = 300_000;
 
+async fn run_git(prefix: Vec<String>, args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
+    let mut all = prefix;
+    all.extend(SAFE.iter().chain(args).map(|s| s.to_string()));
+    exec::run("git", &all, GIT_TIMEOUT, cwd).await
+}
+
+/// git in the user's repo.
 async fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let mut all = vec!["-C".to_string(), repo.display().to_string()];
-    all.extend(args.iter().map(|s| s.to_string()));
-    exec::run("git", &all, GIT_TIMEOUT, None).await
+    run_git(vec!["-C".into(), repo.display().to_string()], args, None).await
+}
+
+/// git in a worktree *after agents ran in it*: uses the admin dir and work tree the runner
+/// recorded beforehand and ignores the worktree's own `.git` file, which agents could rewrite.
+async fn wt_git(wt: &Worktree, args: &[&str]) -> Result<String, String> {
+    let prefix = vec![
+        format!("--git-dir={}", wt.git_dir.display()),
+        format!("--work-tree={}", wt.dir.display()),
+    ];
+    run_git(prefix, args, Some(&wt.dir)).await
 }
 
 pub struct Worktree {
     pub dir: PathBuf,
+    /// `<repo>/.git/worktrees/<run id>`, resolved before agents touch anything.
+    git_dir: PathBuf,
     pub branch: String,
     pub base_branch: String,
     pub base_commit: String,
@@ -33,8 +57,33 @@ pub struct Changes {
     pub diff: String,
 }
 
+/// Run ids come from the server and become a path and a branch name: accept only a UUID.
+pub fn valid_run_id(id: &str) -> bool {
+    id.len() == 36
+        && id.char_indices().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
+}
+
+/// The branch of a run is derived here, never taken from a message.
 pub fn branch_name(run_id: &str) -> String {
-    format!("crew/{}", run_id.chars().take(8).collect::<String>())
+    format!("crew/{}", &run_id[..8])
+}
+
+/// A branch name we are told about (the base) must be a plain, valid branch name.
+async fn check_branch(repo: &Path, name: &str) -> Result<(), String> {
+    if name.starts_with('-')
+        || git(repo, &["check-ref-format", "--branch", name])
+            .await
+            .is_err()
+    {
+        return Err(format!("잘못된 브랜치 이름: {name}"));
+    }
+    Ok(())
 }
 
 /// Checks `path` is the top of a git repo and returns its canonical path.
@@ -52,11 +101,19 @@ fn worktrees_root() -> PathBuf {
 
 /// New worktree on `crew/<id>` from the repo's current branch.
 pub async fn prepare(repo: &Path, run_id: &str) -> Result<Worktree, String> {
+    if !valid_run_id(run_id) {
+        return Err(format!("invalid run id: {run_id}"));
+    }
     let base_branch = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     if base_branch == "HEAD" {
         return Err("저장소가 detached HEAD 상태입니다. 브랜치를 체크아웃하세요".into());
     }
     let base_commit = git(repo, &["rev-parse", "HEAD"]).await?;
+    let common = git(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .await?;
     let dir = worktrees_root().join(run_id);
     let branch = branch_name(run_id);
     git(
@@ -71,30 +128,40 @@ pub async fn prepare(repo: &Path, run_id: &str) -> Result<Worktree, String> {
         ],
     )
     .await?;
-    Ok(Worktree {
+    let git_dir = PathBuf::from(common).join("worktrees").join(run_id);
+    let wt = Worktree {
         dir,
+        git_dir,
         branch,
         base_branch,
         base_commit,
-    })
+    };
+    if !wt.git_dir.is_dir() {
+        abandon(repo, &wt).await;
+        return Err(format!(
+            "worktree admin dir not found: {}",
+            wt.git_dir.display()
+        ));
+    }
+    Ok(wt)
 }
 
 /// Commits everything the agents changed and removes the worktree.
 /// Returns None (and deletes the branch) when nothing changed.
 pub async fn finish(repo: &Path, wt: &Worktree, message: &str) -> Result<Option<Changes>, String> {
-    git(&wt.dir, &["add", "-A"]).await?;
-    let changed = !git(&wt.dir, &["status", "--porcelain"]).await?.is_empty();
+    wt_git(wt, &["add", "-A"]).await?;
+    let changed = !wt_git(wt, &["status", "--porcelain"]).await?.is_empty();
     if changed {
         let mut args = IDENTITY.to_vec();
         args.extend(["commit", "--no-verify", "-q", "-m", message]);
-        git(&wt.dir, &args).await?;
+        wt_git(wt, &args).await?;
     }
     remove(repo, wt).await;
     if !changed {
         git(repo, &["branch", "-D", &wt.branch]).await?;
         return Ok(None);
     }
-    let range = format!("{}..{}", wt.base_commit, wt.branch);
+    let range = format!("{}..refs/heads/{}", wt.base_commit, wt.branch);
     let stat = git(repo, &["diff", "--stat", &range]).await?;
     let mut diff = git(repo, &["diff", &range]).await?;
     if diff.len() > MAX_DIFF {
@@ -120,8 +187,10 @@ pub async fn abandon(repo: &Path, wt: &Worktree) {
     let _ = git(repo, &["branch", "-D", &wt.branch]).await;
 }
 
+/// Removes the worktree. Falls back to deleting the folder (a path the runner chose) and
+/// pruning, because `git worktree remove` refuses when an agent rewrote the `.git` file.
 async fn remove(repo: &Path, wt: &Worktree) {
-    let _ = git(
+    if git(
         repo,
         &[
             "worktree",
@@ -130,12 +199,22 @@ async fn remove(repo: &Path, wt: &Worktree) {
             &wt.dir.display().to_string(),
         ],
     )
-    .await;
+    .await
+    .is_err()
+    {
+        let _ = std::fs::remove_dir_all(&wt.dir);
+        let _ = git(repo, &["worktree", "prune"]).await;
+    }
 }
 
-/// Merges `branch` into `base_branch` in the user's checkout, only if it is on that
+/// Merges the run's branch into `base_branch` in the user's checkout, only if it is on that
 /// branch with no uncommitted changes. Deletes the branch afterwards.
-pub async fn merge(repo: &Path, branch: &str, base_branch: &str) -> Result<String, String> {
+pub async fn merge(repo: &Path, run_id: &str, base_branch: &str) -> Result<String, String> {
+    if !valid_run_id(run_id) {
+        return Err(format!("invalid run id: {run_id}"));
+    }
+    check_branch(repo, base_branch).await?;
+    let branch = branch_name(run_id);
     let current = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     if current != base_branch {
         return Err(format!(
@@ -149,17 +228,22 @@ pub async fn merge(repo: &Path, branch: &str, base_branch: &str) -> Result<Strin
         return Err("저장소에 커밋하지 않은 변경이 있어 반영할 수 없습니다".into());
     }
     let mut args = IDENTITY.to_vec();
-    args.extend(["merge", "--no-ff", "--no-edit", branch]);
+    let rev = format!("refs/heads/{branch}");
+    args.extend(["merge", "--no-ff", "--no-edit", &rev]);
     if let Err(e) = git(repo, &args).await {
         let _ = git(repo, &["merge", "--abort"]).await;
         return Err(format!("merge 실패 (충돌 가능성): {e}"));
     }
-    git(repo, &["branch", "-D", branch]).await?;
+    git(repo, &["branch", "-D", &branch]).await?;
     Ok(format!("`{branch}`를 `{base_branch}`에 반영했습니다"))
 }
 
-pub async fn discard(repo: &Path, branch: &str) -> Result<String, String> {
-    git(repo, &["branch", "-D", branch]).await?;
+pub async fn discard(repo: &Path, run_id: &str) -> Result<String, String> {
+    if !valid_run_id(run_id) {
+        return Err(format!("invalid run id: {run_id}"));
+    }
+    let branch = branch_name(run_id);
+    git(repo, &["branch", "-D", &branch]).await?;
     Ok(format!("`{branch}`를 삭제했습니다"))
 }
 
@@ -173,48 +257,73 @@ mod tests {
             .unwrap();
     }
 
+    fn rid(n: u32) -> String {
+        format!(
+            "{n:08x}-{:04x}-4000-8000-000000000000",
+            std::process::id() as u16
+        )
+    }
+
+    #[test]
+    fn run_ids() {
+        assert!(valid_run_id(&rid(1)));
+        assert!(!valid_run_id("../../etc/passwd-aaaa-aaaa-aaaa-aaaaaaaa"));
+        assert!(!valid_run_id("11111111-aaaa"));
+    }
+
     #[tokio::test]
     async fn worktree_review_merge_and_discard() {
-        let id = std::process::id();
         let repo = std::env::temp_dir().join(format!("crew-git-{}", std::process::id()));
         std::fs::create_dir_all(&repo).unwrap();
         sh(&repo, "git init -q -b main && echo a > a.txt && git add . && git -c user.name=t -c user.email=t@t commit -qm init").await;
         let repo = repo_root(&repo).await.unwrap();
         assert!(repo_root(&std::env::temp_dir()).await.is_err());
+        assert!(prepare(&repo, "../escape").await.is_err());
 
         // agents edit inside the worktree; the user's checkout is untouched
-        let wt = prepare(&repo, &format!("11111111-{id}")).await.unwrap();
+        let (r1, r2, r3) = (rid(1), rid(2), rid(3));
+        let wt = prepare(&repo, &r1).await.unwrap();
         assert!(!wt.dir.starts_with(&repo));
         assert_eq!(
-            (wt.branch.as_str(), wt.base_branch.as_str()),
-            ("crew/11111111", "main")
+            (wt.branch.clone(), wt.base_branch.as_str()),
+            (branch_name(&r1), "main")
         );
         std::fs::write(wt.dir.join("b.txt"), "hello\n").unwrap();
+        // an agent rewriting the worktree's .git pointer and planting a hook changes nothing
+        std::fs::write(wt.dir.join(".git"), "gitdir: /nonexistent\n").unwrap();
+        let hooks = repo.join(".git/hooks");
+        std::fs::write(hooks.join("post-commit"), "#!/bin/sh\ntouch \"$0.ran\"\n").unwrap();
+        sh(&hooks, "chmod +x post-commit").await;
         assert!(!repo.join("b.txt").exists());
         let ch = finish(&repo, &wt, "crew: add b").await.unwrap().unwrap();
         assert!(ch.diff.contains("+hello") && ch.stat.contains("b.txt"));
+        assert!(!hooks.join("post-commit.ran").exists());
         assert!(!wt.dir.exists());
 
-        // merge refuses a dirty checkout, then works
+        // merge refuses a bad base branch and a dirty checkout, then works
+        assert!(merge(&repo, &r1, "--orphan")
+            .await
+            .unwrap_err()
+            .contains("잘못된"));
         std::fs::write(repo.join("a.txt"), "dirty\n").unwrap();
-        assert!(merge(&repo, &ch.branch, "main")
+        assert!(merge(&repo, &r1, "main")
             .await
             .unwrap_err()
             .contains("커밋하지 않은"));
         sh(&repo, "git checkout -q a.txt").await;
-        merge(&repo, &ch.branch, "main").await.unwrap();
+        merge(&repo, &r1, "main").await.unwrap();
         assert_eq!(
             std::fs::read_to_string(repo.join("b.txt")).unwrap(),
             "hello\n"
         );
 
         // nothing changed → no branch left; discard deletes a branch
-        let wt = prepare(&repo, &format!("22222222-{id}")).await.unwrap();
+        let wt = prepare(&repo, &r2).await.unwrap();
         assert_eq!(finish(&repo, &wt, "noop").await.unwrap(), None);
-        let wt = prepare(&repo, &format!("33333333-{id}")).await.unwrap();
+        let wt = prepare(&repo, &r3).await.unwrap();
         std::fs::write(wt.dir.join("c.txt"), "x").unwrap();
-        let ch = finish(&repo, &wt, "c").await.unwrap().unwrap();
-        discard(&repo, &ch.branch).await.unwrap();
+        finish(&repo, &wt, "c").await.unwrap().unwrap();
+        discard(&repo, &r3).await.unwrap();
         assert!(git(&repo, &["branch", "--list", "crew/*"])
             .await
             .unwrap()
