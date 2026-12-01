@@ -2,4 +2,6 @@
 pub mod cli;
 pub mod exec;
 pub mod local;
+pub mod remote;
+pub mod run;
 pub mod scan;

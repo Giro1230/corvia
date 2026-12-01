@@ -1,51 +1,14 @@
 //! Needs Postgres: DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew (docker compose up -d db)
-use axum::{body::Body, http::Request, Router};
+mod common;
+use common::call;
 use crew_server::{app, AppState};
-use http_body_util::BodyExt;
-use serde_json::{json, Value};
+use serde_json::json;
 use sqlx::PgPool;
-use tower::ServiceExt;
-
-async fn call(
-    app: &Router,
-    method: &str,
-    uri: &str,
-    cookie: Option<&str>,
-    body: Option<Value>,
-) -> (u16, Option<String>, Value) {
-    let mut req = Request::builder().method(method).uri(uri);
-    if let Some(c) = cookie {
-        req = req.header("cookie", c);
-    }
-    let body = match body {
-        Some(b) => {
-            req = req.header("content-type", "application/json");
-            Body::from(b.to_string())
-        }
-        None => Body::empty(),
-    };
-    let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
-    let status = res.status().as_u16();
-    let cookie = res
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string());
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    (
-        status,
-        cookie,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
 
 #[sqlx::test(migrations = "./migrations")]
 async fn setup_login_and_tenant_isolation(db: PgPool) {
     let app = app(
-        AppState {
-            db: db.clone(),
-            secure_cookie: false,
-            setup_token: "s3cret".into(),
-        },
+        AppState::new(db.clone(), false, "s3cret".into()),
         "/nonexistent",
     );
 

@@ -102,6 +102,7 @@ async fn setup(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::templates::seed_agents(&st.db).await?;
 
     Ok(with_cookie(
         auth::start_session(&st, user_id).await?,

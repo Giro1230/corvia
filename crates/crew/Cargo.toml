@@ -10,3 +10,4 @@ sqlx = { version = "0.9", default-features = false, features = ["postgres", "run
 crew-runner.workspace = true
 tokio = { workspace = true, features = ["net"] }
 axum = "0.8.9"
+crew-core = { version = "0.1.0", path = "../core" }

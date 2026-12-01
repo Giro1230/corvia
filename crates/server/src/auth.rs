@@ -29,14 +29,18 @@ pub fn verify_password(pw: &str, hash: Option<&str>) -> bool {
     Argon2::default().verify_password(pw.as_bytes(), &h).is_ok() && hash.is_some()
 }
 
-fn token_hash(token: &str) -> Vec<u8> {
+pub(crate) fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
+}
+
+/// 244 random bits from two v4 UUIDs (OS RNG). Used for sessions and runner tokens.
+pub(crate) fn new_token() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
 /// Creates a session row, returns the Set-Cookie value.
 pub async fn start_session(st: &AppState, user_id: Uuid) -> Result<String, ApiError> {
-    // 244 random bits from two v4 UUIDs (OS RNG).
-    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let token = new_token();
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))")
         .bind(token_hash(&token))
         .bind(user_id)

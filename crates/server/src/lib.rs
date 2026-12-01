@@ -1,6 +1,9 @@
 //! Crew server: REST API + static web. AGPL-3.0-only.
 mod api;
 mod auth;
+mod hub;
+mod templates;
+mod work;
 
 use axum::{
     http::StatusCode,
@@ -17,6 +20,19 @@ pub struct AppState {
     /// One-time secret required by first-run setup, so whoever reaches an
     /// un-set-up server first can't claim admin. Printed to the server log.
     pub setup_token: std::sync::Arc<str>,
+    /// Runners connected to this server process.
+    pub hub: std::sync::Arc<hub::Hub>,
+}
+
+impl AppState {
+    pub fn new(db: PgPool, secure_cookie: bool, setup_token: std::sync::Arc<str>) -> Self {
+        Self {
+            db,
+            secure_cookie,
+            setup_token,
+            hub: Default::default(),
+        }
+    }
 }
 
 /// `CREW_SETUP_TOKEN` if given, else random.
@@ -36,13 +52,24 @@ pub async fn needs_setup(db: &PgPool) -> Result<bool, sqlx::Error> {
 pub fn app(state: AppState, web_dir: &str) -> Router {
     let spa = ServeDir::new(web_dir).fallback(ServeFile::new(format!("{web_dir}/index.html")));
     Router::new()
-        .nest("/api", api::routes())
+        .nest("/api", api::routes().merge(work::routes()))
         .fallback_service(spa)
         .with_state(state)
 }
 
-pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("./migrations").run(db).await
+/// Run on server start: migrations, default teams, and fail runs a previous process left running.
+// ponytail: one server process owns all runner connections; several processes need a shared hub.
+pub async fn prepare(db: &PgPool) -> Result<(), String> {
+    sqlx::migrate!("./migrations")
+        .run(db)
+        .await
+        .map_err(|e| format!("migrate: {e}"))?;
+    templates::seed_agents(db)
+        .await
+        .map_err(|e| format!("seed: {e}"))?;
+    hub::fail_running(db, None, "server restarted")
+        .await
+        .map_err(|e| format!("runs: {e}"))
 }
 
 /// Error returned by handlers: status + message as JSON `{ "error": ... }`.

@@ -19,3 +19,37 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (!res.ok) throw new ApiError(res.status, data?.error ?? res.statusText)
   return data as T
 }
+
+export type Agent = { name: string; cli: string; model: string | null; description: string; skills: string[] }
+export type Runner = {
+  id: string
+  name: string
+  online: boolean
+  last_seen: number | null
+  info: { clis?: { name: string; version: string }[]; skills?: unknown[] }
+}
+export type Status = 'queued' | 'running' | 'done' | 'failed'
+export type TaskRow = { id: string; body: string; status: Status; created_at: number }
+export type Step = {
+  idx: number
+  agent_name: string
+  agent_snapshot: Agent | null
+  instruction: string
+  output: string | null
+  status: 'running' | 'done' | 'failed'
+  started_at: number
+  finished_at: number | null
+}
+export type TaskDetail = {
+  id: string
+  body: string
+  status: Status
+  plan: string | null
+  notice: string | null
+  error: string | null
+  runner: string | null
+  created_at: number
+  started_at: number | null
+  finished_at: number | null
+  steps: Step[]
+}

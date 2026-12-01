@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from './api'
+import { Home } from './Home'
 
 type View = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'home'; me: Me }
 
@@ -98,24 +99,5 @@ function Login({ onDone }: { onDone: () => void }) {
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={busy}>로그인</button>
     </form>
-  )
-}
-
-function Home({ me, onLogout }: { me: Me; onLogout: () => void }) {
-  const ws = me.workspaces[0]
-  return (
-    <main className="home">
-      <header>
-        <strong>Crew</strong>
-        <span className="muted">{ws?.name}</span>
-        <span className="spacer" />
-        <span className="muted">{me.name}</span>
-        <button className="ghost" onClick={onLogout}>로그아웃</button>
-      </header>
-      <section className="empty">
-        <h2>아직 작업이 없습니다</h2>
-        <p className="muted">러너를 연결하면 여기서 팀에게 일을 맡길 수 있습니다.</p>
-      </section>
-    </main>
   )
 }

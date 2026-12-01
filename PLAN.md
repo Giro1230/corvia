@@ -363,12 +363,23 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
   - 라우터 · TanStack Query → 화면이 늘어나는 Step 4
   - `LICENSE-AGPL` 원문 파일 → 공개(Step 5.5) 전까지 추가
 
-### Step 3. 러너 페어링 + 원격 실행
-- 웹에서 페어링 코드 발급 → `crew runner login <코드>` → 러너 토큰 저장
-- WS 연결 · 재연결, hello에 CLI · 스킬 정보 보고
-- Task 생성 → 큐 → 러너로 dispatch → 이벤트 중계 → DB 저장
-- dispatch 전 러너 능력과 에이전트 설정 대조, 실행 시 `steps.agent_snapshot` 저장
-- **완료 기준**: 웹에서 작업을 넣으면 내 PC의 CLI들이 돌고, 브라우저에 실시간 표시
+### Step 3. 러너 페어링 + 원격 실행 ✅
+- 페어링: 웹에서 8자리 코드 발급(10분, 1회용) → `crew runner login <서버 URL> <코드>` → 러너 토큰을 `~/.config/crew/runner.json`(권한 600)에 저장. `CREW_RUNNER_CONFIG`로 경로 변경 가능
+- `crew runner`: WS 연결(`Authorization: Bearer`), `hello`로 CLI · 스킬 보고, 끊기면 2초→30초 백오프로 재연결. 토큰이 폐기되면 재시도 없이 종료
+- 프로토콜 타입은 `crates/core/src/protocol.rs` (`RunnerMsg` · `ServerMsg` · `RunEvent`)
+- 서버: 작업 등록 → `runs` 큐 → 접속한 러너에 dispatch → 이벤트를 DB에 저장. 러너는 자기에게 배정된 실행 중인 run에만 쓸 수 있음
+- dispatch 전 대조: 러너에 없는 CLI의 에이전트는 팀에서 빼고 `notice`에 기록, orchestrator를 못 돌리면 즉시 실패
+- 실행 당시 설정: run마다 팀 스냅샷(`runs.agents`), 단계마다 `steps.agent_snapshot`
+- 연결 끊김 · 러너 재접속 · 서버 재시작 시 실행 중이던 run은 실패 처리. 러너 제거 시 즉시 연결 끊고 토큰 무효화
+- 워크스페이스마다 기본 개발 팀(`agents/*.md`) 자동 생성 — 번들 스킬은 Step 7 전까지 페르소나에 합쳐 저장
+- 웹: 러너 목록 · 연결(페어링 명령 표시) · 제거, 팀 목록, 작업 입력(⌘↵), 작업 목록, 단계별 상세(CLI · 모델 · 소요시간 · 결과)
+- **결과**: 통합 테스트(실제 WS로 페어링 → 대기 중인 작업 dispatch → CLI 없는 에이전트 제외 → 이벤트 저장 → 스냅샷 → 러너 제거 후 토큰 거부) 통과.
+  실제 실행: 웹 → 서버 → 러너 → claude(coder) → codex(reviewer) → 웹 표시, 41초
+- **계획과 달라진 점**
+  - 브라우저 실시간 표시는 SSE 대신 1.5초 폴링 — CLI가 결과를 단계 끝에 한 번에 주므로 체감 차이 없음. 부분 출력 스트리밍 때 SSE로
+  - `agents`는 아직 `office_id` 없이 `workspace_id`에 붙음 — 오피스(Step 8)에서 추가
+  - 수신함이 없어 CLI 불일치는 run의 `notice` / `error`로 표시 — 수신함(Step 6)에서 이동
+  - 러너 선택은 "접속한 첫 러너", 러너 안에서는 run을 하나씩 순서대로 실행 (`ponytail:` 표시)
 
 ### Step 4. 웹 MVP
 - 작업 상세: 계획 · 단계별 카드 (에이전트 · CLI · 사용 스킬 · 결과 · 소요시간)

@@ -1,4 +1,5 @@
-use crew_runner::{local, scan};
+use crew_core::protocol::RunEvent;
+use crew_runner::{local, remote, scan};
 use std::{path::Path, process::exit};
 
 const USAGE: &str = "usage:
@@ -12,6 +13,13 @@ async fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
         ["server"] => serve().await,
+        ["runner"] => remote::serve().await,
+        ["runner", "login", server, code] => remote::login(server, code).await.map(|path| {
+            println!(
+                "paired. token saved to {}\nnow run: crew runner",
+                path.display()
+            )
+        }),
         ["runner", "--scan"] => {
             print_scan().await;
             Ok(())
@@ -30,21 +38,14 @@ async fn main() {
     }
 }
 
-fn print_event(e: local::Event) {
+fn print_event(e: RunEvent) {
     match e {
-        local::Event::Plan(text) => println!("=== 계획 ===\n{text}\n"),
-        local::Event::StepStart { agent, instruction } => {
-            let model = agent
-                .model
-                .as_deref()
-                .map(|m| format!(" · {m}"))
-                .unwrap_or_default();
-            println!(
-                "=== {} ({}{model}) ===\n> {instruction}\n",
-                agent.name, agent.cli
-            );
-        }
-        local::Event::StepDone { output, .. } => println!("{output}\n"),
+        RunEvent::Plan { text } => println!("=== 계획 ===\n{text}\n"),
+        RunEvent::StepStart {
+            agent, instruction, ..
+        } => println!("=== {agent} ===\n> {instruction}\n"),
+        RunEvent::StepDone { output, .. } => println!("{output}\n"),
+        RunEvent::Failed { .. } | RunEvent::Done => {}
     }
 }
 
@@ -75,9 +76,7 @@ async fn serve() -> Result<(), String> {
     let db = sqlx::PgPool::connect(&db_url)
         .await
         .map_err(|e| format!("database: {e}"))?;
-    crew_server::migrate(&db)
-        .await
-        .map_err(|e| format!("migrate: {e}"))?;
+    crew_server::prepare(&db).await?;
     let setup_token = crew_server::setup_token(std::env::var("CREW_SETUP_TOKEN").ok());
     if crew_server::needs_setup(&db)
         .await
@@ -85,11 +84,11 @@ async fn serve() -> Result<(), String> {
     {
         println!("first-run setup: open /?setup={setup_token} on this server");
     }
-    let state = crew_server::AppState {
+    let state = crew_server::AppState::new(
         db,
-        secure_cookie: env("CREW_COOKIE_SECURE", "false") == "true",
+        env("CREW_COOKIE_SECURE", "false") == "true",
         setup_token,
-    };
+    );
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
