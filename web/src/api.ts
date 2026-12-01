@@ -48,7 +48,17 @@ export type Status =
   | 'applied'
   | 'rejected'
   | 'canceled'
-export type TaskRow = { id: string; body: string; status: Status; project: string | null; created_at: number }
+export type TaskRow = {
+  id: string
+  body: string
+  status: Status
+  project: string | null
+  created_at: number
+  updated_at: number
+  review_failed: boolean
+  dismissed: boolean
+  waiting_runner: boolean
+}
 export type Project = { runner_id: string; runner: string; online: boolean; name: string; path: string; branch: string }
 export type Step = {
   idx: number
@@ -74,6 +84,7 @@ export type TaskDetail = {
   diff_stat: string | null
   diff: string | null
   result: string | null
+  review_failed: boolean
   created_at: number
   started_at: number | null
   finished_at: number | null

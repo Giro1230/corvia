@@ -30,8 +30,17 @@ const firstLine = (s: string) => s.split('\n')[0].slice(0, 80)
 const time = (epoch: number) => new Date(epoch * 1000).toLocaleString()
 const secs = (a: number, b: number | null) => (b ? `${Math.round(b - a)}초` : '')
 
-export function Tasks({ base, taskId }: { base: string; taskId?: string }) {
-  const [tasks, reloadTasks] = usePoll<TaskRow[]>(`${base}/tasks`, 2000)
+export function Tasks({
+  base,
+  taskId,
+  tasks,
+  reloadTasks,
+}: {
+  base: string
+  taskId?: string
+  tasks?: TaskRow[]
+  reloadTasks: () => void
+}) {
   const [runners] = usePoll<Runner[]>(`${base}/runners`, 5000)
   const [agents] = usePoll<Agent[]>(`${base}/agents`, 0)
   const online = runners?.filter((r) => r.online).length ?? 0
@@ -211,6 +220,9 @@ function Detail({ path }: { path: string }) {
       {task.status === 'queued' && <p className="note">연결된 러너를 기다리는 중입니다.</p>}
       {task.notice && <p className="note">{task.notice}</p>}
       {task.error && <p className="error" role="alert">{task.error}</p>}
+      {task.review_failed && task.status !== 'running' && (
+        <p className="note">검토를 정해진 횟수 안에 통과하지 못했습니다. 마지막 지적을 확인하고 다시 실행하거나, 이대로 반영할지 정하세요.</p>
+      )}
       {applyError && !task.project && <p className="error" role="alert">{applyError}</p>}
       {task.plan && (
         <details>

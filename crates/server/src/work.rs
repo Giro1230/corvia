@@ -28,6 +28,10 @@ pub fn routes() -> Router<AppState> {
             "/w/{workspace_id}/tasks/{task_id}/cancel",
             post(cancel_task),
         )
+        .route(
+            "/w/{workspace_id}/tasks/{task_id}/dismiss",
+            post(dismiss_task),
+        )
         .route("/w/{workspace_id}/projects", get(list_projects))
 }
 
@@ -173,18 +177,79 @@ struct TaskRow {
     status: String,
     project: Option<String>,
     created_at: f64,
+    /// When the latest run last changed.
+    updated_at: f64,
+    /// Its last review step didn't pass (review rounds ran out).
+    review_failed: bool,
+    /// The user hid it from the inbox.
+    dismissed: bool,
+    /// Queued, but no runner that could take it is online.
+    #[sqlx(skip)]
+    waiting_runner: bool,
+    #[serde(skip)]
+    project_runner_id: Option<Uuid>,
 }
 
+/// SQL: did run `r`'s last review step not pass? Mirrors `crew_core::agent::passed`.
+macro_rules! review_failed_sql {
+    () => {
+        "COALESCE((SELECT NOT (ltrim(s.output, E' \\t\\r\\n`*') ILIKE 'lgtm%') FROM steps s
+                   WHERE s.run_id = r.id AND s.output IS NOT NULL AND (s.agent_snapshot ->> 'review')::boolean
+                   ORDER BY s.idx DESC LIMIT 1), false)"
+    };
+}
+
+/// Tasks with their latest run. The board and the inbox are both views of this list.
+// ponytail: latest 200 tasks; paginate when a workspace outgrows it.
 async fn list_tasks(State(st): State<AppState>, m: Member) -> Result<Json<Vec<TaskRow>>, ApiError> {
-    let rows = sqlx::query_as(
-        "SELECT t.id, t.body, r.status, t.project_name AS project, extract(epoch FROM t.created_at)::float8 AS created_at
+    let mut rows: Vec<TaskRow> = sqlx::query_as(concat!(
+        "SELECT t.id, t.body, r.status, t.project_name AS project, t.project_runner_id,
+                extract(epoch FROM t.created_at)::float8 AS created_at,
+                extract(epoch FROM COALESCE(r.finished_at, r.started_at, r.created_at))::float8 AS updated_at,
+                r.dismissed_at IS NOT NULL AS dismissed, ",
+        review_failed_sql!(),
+        " AS review_failed
          FROM tasks t JOIN LATERAL (SELECT * FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) r ON true
-         WHERE t.workspace_id = $1 ORDER BY t.created_at DESC LIMIT 50",
-    )
+         WHERE t.workspace_id = $1 ORDER BY t.created_at DESC LIMIT 200"
+    ))
     .bind(m.workspace_id)
     .fetch_all(&st.db)
     .await?;
+    let any_online = st.hub.any_online(m.workspace_id);
+    for t in rows.iter_mut().filter(|t| t.status == "queued") {
+        t.waiting_runner = match (&t.project, t.project_runner_id) {
+            (Some(_), Some(runner)) => !st.hub.is_online(runner),
+            (Some(_), None) => true,
+            (None, _) => !any_online,
+        };
+    }
     Ok(Json(rows))
+}
+
+/// Hide the latest run's failure or failed review from the inbox.
+async fn dismiss_task(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, task_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let (run_id, _, _) = latest_run(&st, m.workspace_id, task_id).await?;
+    let n = sqlx::query(concat!(
+        "UPDATE runs r SET dismissed_at = now()
+         WHERE r.id = $1 AND (r.status = 'failed' OR (r.status IN ('done', 'applied') AND ",
+        review_failed_sql!(),
+        "))"
+    ))
+    .bind(run_id)
+    .execute(&st.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "확인할 실패나 리뷰 미통과가 없습니다",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -203,6 +268,7 @@ struct TaskDetail {
     diff_stat: Option<String>,
     diff: Option<String>,
     result: Option<String>,
+    review_failed: bool,
     created_at: f64,
     started_at: Option<f64>,
     finished_at: Option<f64>,
@@ -245,8 +311,9 @@ async fn get_task(
     Query(which): Query<WhichRun>,
 ) -> Result<Json<TaskDetail>, ApiError> {
     let mut task: TaskDetail = sqlx::query_as(
-        "SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
-                t.project_name AS project, r.branch, r.base_branch, r.diff_stat, r.diff, r.result,
+        concat!("SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
+                t.project_name AS project, r.branch, r.base_branch, r.diff_stat, r.diff, r.result, ",
+                review_failed_sql!(), " AS review_failed,
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM r.started_at)::float8 AS started_at,
                 extract(epoch FROM r.finished_at)::float8 AS finished_at
@@ -254,7 +321,7 @@ async fn get_task(
          JOIN runs r ON r.task_id = t.id
              AND r.id = COALESCE($3, (SELECT id FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1))
          LEFT JOIN runners ru ON ru.id = r.runner_id
-         WHERE t.id = $1 AND t.workspace_id = $2",
+         WHERE t.id = $1 AND t.workspace_id = $2"),
     )
     .bind(task_id)
     .bind(m.workspace_id)

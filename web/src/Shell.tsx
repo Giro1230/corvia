@@ -1,5 +1,8 @@
-import { type Me } from './api'
-import { usePath } from './hooks'
+import { type Me, type TaskRow } from './api'
+import { Board } from './Board'
+import { usePath, usePoll } from './hooks'
+import { Inbox } from './Inbox'
+import { need } from './needs'
 import { Link } from './Link'
 import { Settings } from './Settings'
 import { Tasks } from './Tasks'
@@ -9,6 +12,10 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const ws = me.workspaces[0]
   const base = `/w/${ws.id}`
   const [section = '', id] = usePath().split('/').filter(Boolean).map(decodeURIComponent)
+  // One poll of the task list feeds the nav badge, tasks, board and inbox, so an action
+  // in one place shows everywhere at once.
+  const [tasks, reloadTasks] = usePoll<TaskRow[]>(`${base}/tasks`, 2000)
+  const waiting = tasks?.filter((t) => need(t)).length ?? 0
   const tab = (to: string, label: string, active: boolean) => (
     <Link to={to} aria-current={active ? 'page' : undefined}>{label}</Link>
   )
@@ -20,6 +27,11 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <span className="muted">{ws.name}</span>
         <nav>
           {tab('/', '작업', section === '' || section === 'tasks')}
+          {tab('/board', '보드', section === 'board')}
+          <Link to="/inbox" aria-current={section === 'inbox' ? 'page' : undefined}>
+            수신함
+            {waiting > 0 && <span className="count" aria-label={`처리할 일 ${waiting}개`}>{waiting}</span>}
+          </Link>
           {tab('/team', '팀', section === 'team')}
           {tab('/settings', '설정', section === 'settings')}
         </nav>
@@ -27,12 +39,16 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <span className="muted">{me.name}</span>
         <button className="ghost" onClick={onLogout}>로그아웃</button>
       </header>
-      {section === 'team' ? (
+      {section === 'board' ? (
+        <Board tasks={tasks} />
+      ) : section === 'inbox' ? (
+        <Inbox base={base} tasks={tasks} reload={reloadTasks} />
+      ) : section === 'team' ? (
         <Team base={base} selected={id} />
       ) : section === 'settings' ? (
         <Settings base={base} />
       ) : (
-        <Tasks base={base} taskId={section === 'tasks' ? id : undefined} />
+        <Tasks base={base} taskId={section === 'tasks' ? id : undefined} tasks={tasks} reloadTasks={reloadTasks} />
       )}
     </main>
   )

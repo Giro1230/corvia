@@ -39,6 +39,14 @@ pub struct Hub {
 }
 
 impl Hub {
+    pub fn any_online(&self, workspace_id: Uuid) -> bool {
+        self.conns
+            .lock()
+            .unwrap()
+            .values()
+            .any(|c| c.workspace_id == workspace_id)
+    }
+
     pub fn is_online(&self, runner_id: Uuid) -> bool {
         self.conns.lock().unwrap().contains_key(&runner_id)
     }
