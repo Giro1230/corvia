@@ -2,8 +2,11 @@
 name = "crew"
 version.workspace = true
 edition.workspace = true
-license = "MIT" # becomes AGPL-3.0 when the server crate is linked in (Step 2)
+license = "AGPL-3.0-only" # links crew-server
 
 [dependencies]
+crew-server.workspace = true
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
 crew-runner.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
+axum = "0.8.9"

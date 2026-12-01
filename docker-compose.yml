@@ -1,0 +1,30 @@
+# Self-hosting: `docker compose up` → http://localhost:3000
+# Change POSTGRES_PASSWORD (env or .env file) if the database port is ever exposed.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: crew
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crew}
+      POSTGRES_DB: crew
+    volumes:
+      - db:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${CREW_DB_PORT:-5433}:5432" # local dev / tests only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crew"]
+      interval: 2s
+      retries: 15
+
+  server:
+    build: .
+    environment:
+      DATABASE_URL: postgres://crew:${POSTGRES_PASSWORD:-crew}@db/crew
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:

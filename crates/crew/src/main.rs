@@ -2,6 +2,7 @@ use crew_runner::{local, scan};
 use std::{path::Path, process::exit};
 
 const USAGE: &str = "usage:
+  crew server                   서버 실행 (DATABASE_URL 필요, CREW_ADDR 기본 127.0.0.1:3000)
   crew runner --local \"할 일\"   이 PC에서 바로 실행 (agents/, skills/ 는 현재 폴더 기준)
   crew runner --scan            설치된 CLI · 스킬 확인";
 
@@ -10,6 +11,7 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
+        ["server"] => serve().await,
         ["runner", "--scan"] => {
             print_scan().await;
             Ok(())
@@ -62,4 +64,30 @@ async fn print_scan() {
         let desc: String = s.description.chars().take(60).collect();
         println!("  [{:<6}] {:<28} {desc}", s.cli, s.name);
     }
+}
+
+async fn serve() -> Result<(), String> {
+    let env = |k: &str, default: &str| std::env::var(k).unwrap_or_else(|_| default.to_string());
+    let db_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let addr = env("CREW_ADDR", "127.0.0.1:3000");
+    let web_dir = env("CREW_WEB_DIR", "web/dist");
+
+    let db = sqlx::PgPool::connect(&db_url)
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    crew_server::migrate(&db)
+        .await
+        .map_err(|e| format!("migrate: {e}"))?;
+    let state = crew_server::AppState {
+        db,
+        secure_cookie: env("CREW_COOKIE_SECURE", "false") == "true",
+    };
+
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("{addr}: {e}"))?;
+    println!("crew server on http://{addr}");
+    axum::serve(listener, crew_server::app(state, &web_dir))
+        .await
+        .map_err(|e| e.to_string())
 }

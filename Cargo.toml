@@ -9,4 +9,5 @@ edition = "2021"
 [workspace.dependencies]
 crew-core = { path = "crates/core" }
 crew-runner = { path = "crates/runner" }
+crew-server = { path = "crates/server" }
 tokio = { version = "1", features = ["process", "time", "rt-multi-thread", "macros"] }

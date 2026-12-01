@@ -346,11 +346,21 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
   - 프롬프트는 stdin이 아니라 인자로 전달 — `agy`가 stdin을 읽지 않음. 인자 한계(macOS ~1MB)에 닿으면 claude · codex만 stdin으로 전환
   - `server` crate와 `crew server`, `LICENSE-AGPL`은 Step 2에서 서버 코드와 함께 추가 (빈 껍데기를 미리 만들지 않음)
 
-### Step 2. 서버 골격 + 인증 + 워크스페이스
-- axum + Postgres + sqlx 마이그레이션, `docker-compose.yml`
-- 첫 실행 시 관리자 계정 생성 (로컬 로그인), GitHub OAuth는 환경변수로 켜는 선택 기능
-- 모든 쿼리에 `workspace_id` 조건 강제 (테넌트 격리)
-- **완료 기준**: `docker compose up` → 관리자 계정 생성 → 빈 대시보드
+### Step 2. 서버 골격 + 인증 + 워크스페이스 ✅
+- `crates/server`(AGPL): axum + Postgres + sqlx 마이그레이션 (`users` · `workspaces` · `memberships` · `sessions`)
+- `crew server` 서브커맨드 (`DATABASE_URL`, `CREW_ADDR`, `CREW_WEB_DIR`, `CREW_COOKIE_SECURE`), 시작 시 마이그레이션 자동 적용
+- 첫 실행 시 관리자 계정 + 워크스페이스 생성 (동시 요청은 advisory lock으로 1건만 성공)
+- 로그인: argon2 비밀번호, 쿠키 세션(HttpOnly · SameSite=Lax, DB에는 토큰의 sha256만 저장), 없는 이메일도 같은 시간 소요
+- 테넌트 격리: 워크스페이스 API는 `Member` 추출기를 거쳐야만 접근, 멤버가 아니면 404
+- React(Vite + TS) 화면 3개: 첫 설정 / 로그인 / 빈 대시보드. 개발 중엔 Vite가 `/api`를 `:3000`으로 프록시
+- `Dockerfile`(웹 빌드 → Rust 빌드 → slim 런타임, 비루트 사용자), `docker-compose.yml`(DB 포트 기본 5433, `CREW_DB_PORT`로 변경)
+- CI에 Postgres 서비스 + 웹 lint/build 추가
+- **결과**: 통합 테스트(설정 → 중복 설정 409 → 로그인 → 남의 워크스페이스 404 → 로그아웃) 통과
+- **미룬 것**
+  - GitHub OAuth → 팀 기능(Step 9) 때
+  - 로그인 시도 횟수 제한 → 인터넷에 노출하기 전 (코드에 `ponytail:` 표시)
+  - 라우터 · TanStack Query → 화면이 늘어나는 Step 4
+  - `LICENSE-AGPL` 원문 파일 → 공개(Step 5.5) 전까지 추가
 
 ### Step 3. 러너 페어링 + 원격 실행
 - 웹에서 페어링 코드 발급 → `crew runner login <코드>` → 러너 토큰 저장

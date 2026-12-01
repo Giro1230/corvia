@@ -34,7 +34,10 @@ pub fn frontmatter(text: &str) -> Option<(BTreeMap<String, String>, String)> {
             } else {
                 v
             };
-            kv.insert(k.trim().to_string(), v.trim_matches(['"', '\'']).to_string());
+            kv.insert(
+                k.trim().to_string(),
+                v.trim_matches(['"', '\'']).to_string(),
+            );
             last = Some(k.trim().to_string());
         }
     }
