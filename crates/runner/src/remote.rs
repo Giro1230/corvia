@@ -262,17 +262,35 @@ fn cancel(cancels: &Mutex<Cancels>, run_id: String) {
 
 /// One dispatched run. With a project, agents work in a fresh worktree and the
 /// result is committed on `crew/<id>` and reported as `Changes` for review.
-async fn execute(
-    run_id: &str,
-    task: &str,
+/// What the server dispatched for one run.
+struct Job {
+    run_id: String,
+    task: String,
     agents: Vec<Agent>,
-    project: Option<&str>,
+    project: Option<String>,
+    /// Workspace skills: name -> document.
+    skills: BTreeMap<String, String>,
+}
+
+async fn execute(
+    job: Job,
     local: &Local,
     send: &(impl Fn(RunEvent) + Sync),
     cancel: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
+    let Job {
+        run_id,
+        task,
+        agents,
+        project,
+        skills: ws_skills,
+    } = job;
+    let (run_id, task, project) = (run_id.as_str(), task.as_str(), project.as_deref());
     let agents: BTreeMap<String, Agent> = agents.into_iter().map(|a| (a.name.clone(), a)).collect();
-    let skill = |n: &str| installed_skill(&local.skills, n);
+    let skill = |n: &str| match ws_skills.get(n) {
+        Some(body) => Ok(body.clone()),
+        None => installed_skill(&local.skills, n),
+    };
     let Some(name) = project else {
         let cli = run::Cli { cwd: None };
         // Losing the select drops the run, which kills its CLI (kill_on_drop).
@@ -386,6 +404,7 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     task,
                     agents,
                     project,
+                    skills,
                 } => {
                     if cancels.lock().unwrap().pending.remove(&run_id) {
                         println!("  [{run_id}] canceled before it started");
@@ -407,16 +426,14 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                             event,
                         });
                     };
-                    let result = execute(
-                        &run_id,
-                        &task,
+                    let job = Job {
+                        run_id: run_id.clone(),
+                        task,
                         agents,
-                        project.as_deref(),
-                        &local,
-                        &send,
-                        &mut cancel_rx,
-                    )
-                    .await;
+                        project,
+                        skills,
+                    };
+                    let result = execute(job, &local, &send, &mut cancel_rx).await;
                     cancels.lock().unwrap().current = None;
                     send(match result {
                         Ok(()) => RunEvent::Done,

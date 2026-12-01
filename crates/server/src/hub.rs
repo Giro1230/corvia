@@ -401,12 +401,18 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
         if !claimed {
             continue;
         }
+        let names: Vec<&str> = team
+            .iter()
+            .flat_map(|a| a.skills.iter().map(String::as_str))
+            .collect();
+        let skills = crate::skills::bodies(&st.db, workspace_id, &names).await?;
         let agents = team.into_iter().cloned().collect();
         let msg = ServerMsg::Dispatch {
             run_id: run_id.to_string(),
             task,
             agents,
             project,
+            skills,
         };
         if conn.tx.send(msg).is_err() {
             finish(

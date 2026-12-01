@@ -3,6 +3,7 @@ mod agents;
 mod api;
 mod auth;
 mod hub;
+mod skills;
 mod templates;
 mod work;
 
@@ -64,7 +65,10 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
     Router::new()
         .nest(
             "/api",
-            api::routes().merge(work::routes()).merge(agents::routes()),
+            api::routes()
+                .merge(work::routes())
+                .merge(agents::routes())
+                .merge(skills::routes()),
         )
         .fallback_service(spa)
         .layer(SetResponseHeaderLayer::overriding(
@@ -85,7 +89,7 @@ pub async fn prepare(db: &PgPool) -> Result<(), String> {
         .run(db)
         .await
         .map_err(|e| format!("migrate: {e}"))?;
-    templates::seed_agents(db)
+    templates::seed(db)
         .await
         .map_err(|e| format!("seed: {e}"))?;
     hub::fail_running(db, None, "server restarted")

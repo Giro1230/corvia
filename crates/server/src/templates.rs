@@ -1,6 +1,6 @@
-//! Default "dev office" team, seeded once into every workspace.
+//! Default "dev office" team and its skills, seeded once into every workspace.
 //! The same files drive `crew runner --local`.
-use crew_core::agent::{parse_agent, system_prompt, Agent};
+use crew_core::agent::parse_agent;
 use sqlx::PgPool;
 
 const DEV_TEAM: [(&str, &str); 4] = [
@@ -13,40 +13,54 @@ const DEV_TEAM: [(&str, &str); 4] = [
     ("reviewer", include_str!("../../../agents/reviewer.md")),
 ];
 
-const SKILLS: [(&str, &str); 2] = [
-    ("code-style", include_str!("../../../skills/code-style.md")),
+/// (name, description, document) — workspace skills, sent to runners with each run.
+const SKILLS: [(&str, &str, &str); 2] = [
+    (
+        "code-style",
+        "짧고 읽기 쉬운 코드 규칙",
+        include_str!("../../../skills/code-style.md"),
+    ),
     (
         "review-checklist",
+        "버그 · 엣지 케이스 리뷰 순서",
         include_str!("../../../skills/review-checklist.md"),
     ),
 ];
 
-/// Template agent with its bundled skill docs folded into the persona.
-// ponytail: runners only know their own installed skills until the skill library (Step 7).
-fn template(name: &str, text: &str) -> Agent {
-    let mut a = parse_agent(name, text).expect("bundled agent template");
-    let doc = |n: &str| {
-        SKILLS
-            .iter()
-            .find(|(k, _)| *k == n)
-            .map(|(_, v)| v.to_string())
-            .ok_or(format!("no bundled skill {n}"))
-    };
-    a.persona = system_prompt(&a, doc).expect("bundled skill");
-    a.skills.clear();
-    a
-}
-
-/// Seeds workspaces that never got the default team. Deleting agents later won't bring them back.
-pub async fn seed_agents(db: &PgPool) -> Result<(), sqlx::Error> {
+/// Seeds workspaces that never got the default team / skills. Deleting them later won't
+/// bring them back (each has its own flag).
+pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
+    let pending: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT id FROM workspaces WHERE NOT skills_seeded FOR UPDATE")
+            .fetch_all(&mut *tx)
+            .await?;
+    for ws in pending {
+        for (name, description, body) in SKILLS {
+            sqlx::query(
+                "INSERT INTO skills (workspace_id, name, description, body) VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, name) DO NOTHING",
+            )
+            .bind(ws)
+            .bind(name)
+            .bind(description)
+            .bind(body.trim())
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("UPDATE workspaces SET skills_seeded = true WHERE id = $1")
+            .bind(ws)
+            .execute(&mut *tx)
+            .await?;
+    }
+
     let pending: Vec<uuid::Uuid> =
         sqlx::query_scalar("SELECT id FROM workspaces WHERE NOT agents_seeded FOR UPDATE")
             .fetch_all(&mut *tx)
             .await?;
     for ws in pending {
         for (name, text) in DEV_TEAM {
-            let a = template(name, text);
+            let a = parse_agent(name, text).expect("bundled agent template");
             sqlx::query(
                 "INSERT INTO agents (workspace_id, name, description, cli, model, skills, timeout_secs, persona, review)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (workspace_id, name) DO NOTHING",
@@ -74,12 +88,14 @@ pub async fn seed_agents(db: &PgPool) -> Result<(), sqlx::Error> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn bundled_templates_parse() {
+    fn team_skills_are_bundled() {
         for (name, text) in super::DEV_TEAM {
-            let a = super::template(name, text);
-            assert!(a.skills.is_empty());
-            if name == "coder" {
-                assert!(a.persona.contains("# Skill: code-style"));
+            let a = crew_core::agent::parse_agent(name, text).unwrap();
+            for skill in &a.skills {
+                assert!(
+                    super::SKILLS.iter().any(|(n, _, _)| n == skill),
+                    "{name} uses unbundled skill {skill}"
+                );
             }
         }
     }

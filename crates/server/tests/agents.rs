@@ -109,18 +109,25 @@ async fn edit_team(db: PgPool) {
         404
     );
 
-    // installed skills come from runner hellos
+    // installed skills come from runner hellos; workspace skills were seeded
     sqlx::query("INSERT INTO runners (workspace_id, name, token_hash, info) VALUES ($1::uuid, 'pc', 'h', $2)")
         .bind(&ws)
         .bind(json!({"skills": [{"cli": "claude", "name": "tdd", "description": "tests first"}]}))
         .execute(&db)
         .await
         .unwrap();
-    let skills = call(&router, "GET", &format!("/api/w/{ws}/skills"), c, None)
+    let lib = call(&router, "GET", &format!("/api/w/{ws}/skills"), c, None)
         .await
         .2;
     assert_eq!(
-        skills,
+        lib["installed"],
         json!([{"name": "tdd", "description": "tests first", "cli": "claude", "runners": ["pc"]}])
     );
+    let names: Vec<_> = lib["workspace"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["code-style", "review-checklist"]);
 }

@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Agent, type Runner } from './api'
+import { api, type Agent, type Library, type Runner } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
 
 const CLIS = ['claude', 'codex', 'agy']
-type Skill = { name: string; description: string; cli: string; runners: string[] }
 
 export function Team({ base, selected }: { base: string; selected?: string }) {
   const [agents, reload] = usePoll<Agent[]>(`${base}/agents`, 0)
@@ -74,7 +73,14 @@ function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onS
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [runners] = usePoll<Runner[]>(`${base}/runners`, 0)
-  const [skills] = usePoll<Skill[]>(`${base}/skills`, 0)
+  const [library] = usePoll<Library>(`${base}/skills`, 0)
+  // workspace skills first: they go to every runner
+  const skills = library && [
+    ...library.workspace.map((s) => ({ name: s.name, description: s.description, tag: '워크스페이스' })),
+    ...library.installed
+      .filter((i) => !library.workspace.some((w) => w.name === i.name))
+      .map((s) => ({ name: s.name, description: s.description, tag: `${s.cli} · ${s.runners.join(', ')}` })),
+  ]
   const set = (patch: Partial<Agent>) => {
     setA({ ...a, ...patch })
     setSaved(false)
@@ -170,19 +176,21 @@ function Editor({ base, initial, onSaved }: { base: string; initial?: Agent; onS
       </label>
 
       <fieldset>
-        <legend>스킬 <span className="muted small">러너에 설치된 스킬 문서를 프롬프트에 붙입니다</span></legend>
-        {skills?.length === 0 && <p className="muted small">러너가 보고한 스킬이 없습니다.</p>}
+        <legend>
+          스킬 <span className="muted small">스킬 문서를 프롬프트에 붙입니다 · <Link to="/skills">스킬 관리</Link></span>
+        </legend>
+        {skills?.length === 0 && <p className="muted small">스킬이 없습니다. 스킬 화면에서 만들거나 가져오세요.</p>}
         <div className="skills">
           {skills?.map((s) => (
             <label key={s.name} className="check" title={s.description}>
               <input type="checkbox" checked={a.skills.includes(s.name)} onChange={() => toggleSkill(s.name)} />
-              {s.name} <span className="muted small">{s.cli}</span>
+              {s.name} <span className="muted small">{s.tag}</span>
             </label>
           ))}
         </div>
         {missingSkills.length > 0 && (
           <p className="note small">
-            러너에 없는 스킬: {missingSkills.join(', ')} — 이대로 실행하면 실패합니다.{' '}
+            어디에도 없는 스킬: {missingSkills.join(', ')} — 이대로 실행하면 실패합니다.{' '}
             <button type="button" className="ghost small" onClick={() => set({ skills: a.skills.filter((s) => known.has(s)) })}>
               빼기
             </button>

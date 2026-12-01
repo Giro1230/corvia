@@ -5,6 +5,7 @@ import { Inbox } from './Inbox'
 import { need } from './needs'
 import { Link } from './Link'
 import { Settings } from './Settings'
+import { Skills } from './Skills'
 import { Tasks } from './Tasks'
 import { Team } from './Team'
 
@@ -33,6 +34,7 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
             {waiting > 0 && <span className="count" aria-label={`처리할 일 ${waiting}개`}>{waiting}</span>}
           </Link>
           {tab('/team', '팀', section === 'team')}
+          {tab('/skills', '스킬', section === 'skills')}
           {tab('/settings', '설정', section === 'settings')}
         </nav>
         <span className="spacer" />
@@ -43,6 +45,8 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <Board tasks={tasks} />
       ) : section === 'inbox' ? (
         <Inbox base={base} tasks={tasks} reload={reloadTasks} />
+      ) : section === 'skills' ? (
+        <Skills base={base} selected={id} />
       ) : section === 'team' ? (
         <Team base={base} selected={id} />
       ) : section === 'settings' ? (

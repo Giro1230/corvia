@@ -774,3 +774,85 @@ async fn project_pull_request(db: PgPool) {
     .await;
     assert_eq!(wait_for(&router, &task_url, c, "pr").await["pr_url"], url);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn workspace_skills_travel_with_runs(db: PgPool) {
+    let (router, cookie, ws, mut runner) = start_with_runner(db, vec![]).await;
+    let c = Some(cookie.as_str());
+    let skills = format!("/api/w/{ws}/skills");
+
+    // CRUD + validation
+    let tdd = json!({"name": "tdd", "description": "tests first", "body": "테스트를 먼저 쓴다."});
+    assert_eq!(
+        call(&router, "POST", &skills, c, Some(tdd.clone())).await.0,
+        201
+    );
+    assert_eq!(call(&router, "POST", &skills, c, Some(tdd)).await.0, 409);
+    for bad in [
+        json!({"name": "Bad Name", "body": "x"}),
+        json!({"name": "import", "body": "x"}),
+        json!({"name": "x", "body": " "}),
+    ] {
+        assert_eq!(call(&router, "POST", &skills, c, Some(bad)).await.0, 400);
+    }
+    let edit = json!({"name": "ignored", "description": "d", "body": "테스트를 먼저, 작게 쓴다."});
+    assert_eq!(
+        call(&router, "PUT", &format!("{skills}/tdd"), c, Some(edit))
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        call(&router, "GET", &format!("{skills}/tdd"), c, None)
+            .await
+            .2["body"],
+        "테스트를 먼저, 작게 쓴다."
+    );
+    // the server only fetches from GitHub
+    let evil = json!({"url": "https://169.254.169.254/latest/meta-data/SKILL.md"});
+    assert_eq!(
+        call(&router, "POST", &format!("{skills}/import"), c, Some(evil))
+            .await
+            .0,
+        400
+    );
+
+    // coder uses code-style (seeded) and now tdd; the dispatch carries both documents
+    let agents = format!("/api/w/{ws}/agents");
+    let mut coder = call(&router, "GET", &format!("{agents}/coder"), c, None)
+        .await
+        .2;
+    coder["skills"] = json!(["code-style", "tdd", "only-on-some-runner"]);
+    assert_eq!(
+        call(&router, "PUT", &format!("{agents}/coder"), c, Some(coder))
+            .await
+            .0,
+        200
+    );
+    call(
+        &router,
+        "POST",
+        &format!("/api/w/{ws}/tasks"),
+        c,
+        Some(json!({"body": "x"})),
+    )
+    .await;
+    let ServerMsg::Dispatch { skills: sent, .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    assert_eq!(sent.keys().collect::<Vec<_>>(), ["code-style", "tdd"]); // installed-only skills aren't sent
+    assert_eq!(sent["tdd"], "테스트를 먼저, 작게 쓴다.");
+
+    assert_eq!(
+        call(&router, "DELETE", &format!("{skills}/tdd"), c, None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        call(&router, "GET", &format!("{skills}/tdd"), c, None)
+            .await
+            .0,
+        404
+    );
+}

@@ -72,6 +72,9 @@ pub enum ServerMsg {
         /// Project name; agents then edit files in a worktree of it.
         #[serde(default)]
         project: Option<String>,
+        /// Workspace skills the team uses: name -> document. Preferred over installed skills.
+        #[serde(default)]
+        skills: std::collections::BTreeMap<String, String>,
     },
     /// Stop a run: kill its CLI and clean up its worktree (or skip it if not started).
     Cancel {

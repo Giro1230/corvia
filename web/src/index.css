@@ -224,3 +224,8 @@ a.card-link:hover { border-color: var(--accent); }
 .live .cursor { color: #f2c66d; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .live .cursor { animation: none; } }
+
+.row-import { display: flex; gap: .75rem; align-items: end; }
+.row-import button { flex: none; }
+table.installed { width: 100%; }
+table.installed td { padding: .45rem .75rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }

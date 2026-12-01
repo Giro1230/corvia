@@ -94,3 +94,7 @@ export type TaskDetail = {
   steps: Step[]
   runs: { id: string; status: Status; created_at: number }[]
 }
+
+export type WorkspaceSkill = { name: string; description: string; body: string; source: string | null; updated_at: number }
+export type InstalledSkill = { name: string; description: string; cli: string; runners: string[] }
+export type Library = { workspace: WorkspaceSkill[]; installed: InstalledSkill[] }

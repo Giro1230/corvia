@@ -8,8 +8,6 @@ use axum::{
 };
 use crew_core::agent::Agent;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub const CLIS: [&str; 3] = ["claude", "codex", "agy"];
@@ -22,7 +20,6 @@ pub fn routes() -> Router<AppState> {
             "/w/{workspace_id}/agents/{name}",
             get(one).put(update).delete(remove),
         )
-        .route("/w/{workspace_id}/skills", get(installed_skills))
 }
 
 #[derive(Serialize)]
@@ -118,7 +115,7 @@ struct Input {
     review: bool,
 }
 
-fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
+pub(crate) fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.chars().all(|c| {
@@ -273,51 +270,6 @@ async fn remove(
         return Err(not_found());
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Serialize, Default)]
-struct InstalledSkill {
-    name: String,
-    description: String,
-    cli: String,
-    runners: Vec<String>,
-}
-
-/// Skills reported by the workspace's runners in their last hello, merged by name.
-async fn installed_skills(
-    State(st): State<AppState>,
-    m: Member,
-) -> Result<Json<Vec<InstalledSkill>>, ApiError> {
-    let rows: Vec<(String, Value)> =
-        sqlx::query_as("SELECT name, info FROM runners WHERE workspace_id = $1")
-            .bind(m.workspace_id)
-            .fetch_all(&st.db)
-            .await?;
-    let mut by_name: BTreeMap<String, InstalledSkill> = BTreeMap::new();
-    for (runner, info) in rows {
-        for s in info["skills"].as_array().into_iter().flatten() {
-            let Some(name) = s["name"].as_str() else {
-                continue;
-            };
-            let e = by_name
-                .entry(name.to_string())
-                .or_insert_with(|| InstalledSkill {
-                    name: name.to_string(),
-                    description: s["description"]
-                        .as_str()
-                        .unwrap_or("")
-                        .chars()
-                        .take(200)
-                        .collect(),
-                    cli: s["cli"].as_str().unwrap_or("").to_string(),
-                    runners: vec![],
-                });
-            if !e.runners.contains(&runner) {
-                e.runners.push(runner.clone());
-            }
-        }
-    }
-    Ok(Json(by_name.into_values().collect()))
 }
 
 #[cfg(test)]
