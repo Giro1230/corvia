@@ -238,6 +238,64 @@ pub async fn merge(repo: &Path, run_id: &str, base_branch: &str) -> Result<Strin
     Ok(format!("`{branch}`를 `{base_branch}`에 반영했습니다"))
 }
 
+/// `gh pr create` args. Title and body are user text, so every value is attached (`--x=v`).
+pub fn pr_args(branch: &str, base: &str, title: &str, body: &str) -> Vec<String> {
+    ["pr", "create"]
+        .into_iter()
+        .map(String::from)
+        .chain([
+            format!("--head={branch}"),
+            format!("--base={base}"),
+            format!("--title={title}"),
+            format!("--body={body}"),
+        ])
+        .collect()
+}
+
+/// Pushes the run's branch (only that ref) to `origin`. Returns the branch name.
+pub async fn push_branch(repo: &Path, run_id: &str, base_branch: &str) -> Result<String, String> {
+    if !valid_run_id(run_id) {
+        return Err(format!("invalid run id: {run_id}"));
+    }
+    check_branch(repo, base_branch).await?;
+    let branch = branch_name(run_id);
+    let local = format!("refs/heads/{branch}");
+    git(repo, &["rev-parse", "--verify", "--quiet", &local])
+        .await
+        .map_err(|_| format!("`{branch}` 브랜치가 없습니다 (이미 반영했거나 버렸나요?)"))?;
+    git(repo, &["remote", "get-url", "origin"])
+        .await
+        .map_err(|_| "origin 원격 저장소가 없습니다".to_string())?;
+    git(repo, &["push", "origin", &format!("{local}:{local}")])
+        .await
+        .map_err(|e| format!("push 실패: {e}"))?;
+    Ok(branch)
+}
+
+/// Pushes the run's branch and opens a PR into `base_branch` with `gh`. Returns the PR URL.
+pub async fn open_pr(
+    repo: &Path,
+    run_id: &str,
+    base_branch: &str,
+    title: &str,
+    body: &str,
+) -> Result<String, String> {
+    let branch = push_branch(repo, run_id, base_branch).await?;
+    let out = exec::run(
+        "gh",
+        &pr_args(&branch, base_branch, title, body),
+        GIT_TIMEOUT,
+        Some(repo),
+    )
+    .await
+    .map_err(|e| format!("gh pr create 실패: {e}"))?;
+    out.lines()
+        .rev()
+        .find(|l| l.starts_with("https://"))
+        .map(str::to_string)
+        .ok_or_else(|| format!("PR 주소를 찾지 못했습니다: {out}"))
+}
+
 pub async fn discard(repo: &Path, run_id: &str) -> Result<String, String> {
     if !valid_run_id(run_id) {
         return Err(format!("invalid run id: {run_id}"));
@@ -331,5 +389,57 @@ mod tests {
         assert!(!repo.join("c.txt").exists());
 
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+
+    #[test]
+    fn pr_args_keep_user_text_as_values() {
+        let args = pr_args("crew/12345678", "main", "--web", "-x body");
+        assert_eq!(
+            args,
+            [
+                "pr",
+                "create",
+                "--head=crew/12345678",
+                "--base=main",
+                "--title=--web",
+                "--body=-x body"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn push_only_the_run_branch() {
+        let root = std::env::temp_dir().join(format!("crew-push-{}", std::process::id()));
+        let (repo, remote) = (root.join("repo"), root.join("remote.git"));
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(&root, "git init -q --bare remote.git").await;
+        sh(&repo, "git init -q -b main && echo a > a.txt && git add . && git -c user.name=t -c user.email=t@t commit -qm init").await;
+        let id = rid(9);
+        assert!(push_branch(&repo, &id, "main")
+            .await
+            .unwrap_err()
+            .contains("브랜치가 없습니다"));
+
+        let wt = prepare(&repo, &id).await.unwrap();
+        std::fs::write(wt.dir.join("b.txt"), "b").unwrap();
+        finish(&repo, &wt, "b").await.unwrap().unwrap();
+        assert!(push_branch(&repo, &id, "main")
+            .await
+            .unwrap_err()
+            .contains("origin"));
+
+        sh(
+            &repo,
+            &format!("git remote add origin {}", remote.display()),
+        )
+        .await;
+        assert_eq!(
+            push_branch(&repo, &id, "main").await.unwrap(),
+            branch_name(&id)
+        );
+        let pushed = git(&remote, &["branch", "--list"]).await.unwrap();
+        assert_eq!(pushed.trim(), branch_name(&id)); // main was not pushed
+        assert!(push_branch(&repo, &id, "-f").await.is_err());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

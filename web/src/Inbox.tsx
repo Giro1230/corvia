@@ -3,6 +3,7 @@ import { api, type TaskRow } from './api'
 import { errorText } from './hooks'
 import { ago, firstLine, need, NEED_LABEL, type Need } from './needs'
 import { Link } from './Link'
+import { PR_CONFIRM } from './Tasks'
 
 const HINT: Record<Need, string> = {
   approve: '에이전트가 만든 변경을 확인하고 반영하거나 버리세요.',
@@ -20,7 +21,9 @@ export function Inbox({ base, tasks, reload }: { base: string; tasks?: TaskRow[]
   })
 
   async function act(t: TaskRow, path: string, body?: unknown) {
-    if (path === 'apply' && (body as { action: string }).action === 'discard' && !confirm('이 변경을 버릴까요?')) return
+    const action = path === 'apply' ? (body as { action: string }).action : ''
+    if (action === 'discard' && !confirm('이 변경을 버릴까요?')) return
+    if (action === 'pr' && !confirm(PR_CONFIRM)) return
     setError('')
     try {
       await api('POST', `${base}/tasks/${t.id}/${path}`, body)
@@ -59,6 +62,7 @@ export function Inbox({ base, tasks, reload }: { base: string; tasks?: TaskRow[]
               {n === 'approve' && (
                 <>
                   <button onClick={() => act(t, 'apply', { action: 'merge' })}>반영</button>
+                  <button className="ghost" onClick={() => act(t, 'apply', { action: 'pr' })}>PR 만들기</button>
                   <button className="ghost danger" onClick={() => act(t, 'apply', { action: 'discard' })}>버리기</button>
                 </>
               )}

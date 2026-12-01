@@ -16,9 +16,12 @@ const STATUS: Record<Status, string> = {
   applied: '반영 완료',
   rejected: '버림',
   canceled: '취소됨',
+  pr: 'PR 생성됨',
 }
-const SETTLED: Status[] = ['done', 'failed', 'review', 'applied', 'rejected', 'canceled'] // nothing changes without the user
-const RERUNNABLE: Status[] = ['done', 'failed', 'applied', 'rejected', 'canceled']
+const SETTLED: Status[] = ['done', 'failed', 'review', 'applied', 'rejected', 'canceled', 'pr'] // nothing changes without the user
+export const PR_CONFIRM =
+  '이 브랜치를 러너 PC 저장소의 origin에 push하고 GitHub PR을 만듭니다. 외부에 공개됩니다. 계속할까요?'
+const RERUNNABLE: Status[] = ['done', 'failed', 'applied', 'rejected', 'canceled', 'pr']
 const passed = (review: string) => review.trimStart().replace(/^[`*]+/, '').toUpperCase().startsWith('LGTM')
 const detailInterval = (t?: TaskDetail) => (t && SETTLED.includes(t.status) ? 0 : 1500)
 
@@ -173,8 +176,9 @@ function Detail({ path }: { path: string }) {
     }
   }
 
-  async function apply(action: 'merge' | 'discard') {
+  async function apply(action: 'merge' | 'discard' | 'pr') {
     if (action === 'discard' && !confirm('이 변경을 버릴까요? 브랜치가 삭제됩니다.')) return
+    if (action === 'pr' && !confirm(PR_CONFIRM)) return
     setApplyError('')
     try {
       await api('POST', `${path}/apply`, { action })
@@ -280,16 +284,23 @@ function Detail({ path }: { path: string }) {
           {!task.branch && <p className="muted">파일 변경이 없습니다.</p>}
           {task.diff_stat && <pre>{task.diff_stat}</pre>}
           {task.diff && <Diff text={task.diff} />}
-          {task.result && <p className={task.status === 'review' ? 'error' : 'note'} role="status">{task.result}</p>}
+          {task.result && !task.pr_url && <p className={task.status === 'review' ? 'error' : 'note'} role="status">{task.result}</p>}
           {applyError && <p className="error" role="alert">{applyError}</p>}
           {task.status === 'review' && (
             <div className="actions">
               <button onClick={() => apply('merge')}>{task.base_branch}에 반영</button>
+              <button className="ghost" onClick={() => apply('pr')}>PR 만들기</button>
               <button className="ghost danger" onClick={() => apply('discard')}>버리기</button>
               <span className="muted small">반영은 러너 PC의 저장소가 {task.base_branch} 브랜치이고 커밋 안 된 변경이 없을 때만 됩니다.</span>
             </div>
           )}
           {task.status === 'applying' && <p className="muted">러너가 처리하는 중…</p>}
+          {task.pr_url && (
+            <p className="note">
+              PR을 만들었습니다:{' '}
+              <a href={task.pr_url} target="_blank" rel="noreferrer noopener">{task.pr_url}</a>
+            </p>
+          )}
         </section>
       )}
     </article>

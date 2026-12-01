@@ -268,6 +268,7 @@ struct TaskDetail {
     diff_stat: Option<String>,
     diff: Option<String>,
     result: Option<String>,
+    pr_url: Option<String>,
     review_failed: bool,
     created_at: f64,
     started_at: Option<f64>,
@@ -312,7 +313,7 @@ async fn get_task(
 ) -> Result<Json<TaskDetail>, ApiError> {
     let mut task: TaskDetail = sqlx::query_as(
         concat!("SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
-                t.project_name AS project, r.branch, r.base_branch, r.diff_stat, r.diff, r.result, ",
+                t.project_name AS project, r.branch, r.base_branch, r.diff_stat, r.diff, r.result, r.pr_url, ",
                 review_failed_sql!(), " AS review_failed,
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM r.started_at)::float8 AS started_at,
@@ -368,9 +369,11 @@ async fn apply_task(
         Option<String>,
         Option<String>,
         Option<String>,
+        String,
+        Option<String>,
     );
     let row: Option<Row> = sqlx::query_as(
-        "SELECT r.id, r.runner_id, t.project_name, r.branch, r.base_branch
+        "SELECT r.id, r.runner_id, t.project_name, r.branch, r.base_branch, t.body, r.diff_stat
          FROM tasks t JOIN LATERAL (SELECT * FROM runs WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) r ON true
          WHERE t.id = $1 AND t.workspace_id = $2 AND r.status = 'review'",
     )
@@ -378,7 +381,9 @@ async fn apply_task(
     .bind(m.workspace_id)
     .fetch_optional(&st.db)
     .await?;
-    let Some((run_id, Some(runner_id), Some(project), Some(_), Some(base_branch))) = row else {
+    let Some((run_id, Some(runner_id), Some(project), Some(_), Some(base_branch), task, stat)) =
+        row
+    else {
         return Err(conflict("확인 대기 중인 변경이 없습니다"));
     };
     if !st.hub.is_online(runner_id) {
@@ -397,11 +402,18 @@ async fn apply_task(
     if !claimed {
         return Err(conflict("이미 처리 중입니다"));
     }
+    let (title, body) = if req.action == ApplyAction::Pr {
+        pr_text(&task, stat.as_deref().unwrap_or(""), run_id)
+    } else {
+        Default::default()
+    };
     let msg = ServerMsg::Apply {
         run_id: run_id.to_string(),
         action: req.action,
         project,
         base_branch,
+        title,
+        body,
     };
     if !st.hub.send(runner_id, msg) {
         sqlx::query("UPDATE runs SET status = 'review' WHERE id = $1 AND status = 'applying'")
@@ -411,6 +423,15 @@ async fn apply_task(
         return Err(conflict("러너에 보내지 못했습니다. 다시 시도하세요"));
     }
     Ok(StatusCode::ACCEPTED)
+}
+
+/// PR title and body from the task.
+fn pr_text(task: &str, stat: &str, run_id: Uuid) -> (String, String) {
+    let title: String = task.lines().next().unwrap_or("").chars().take(72).collect();
+    let body = format!(
+        "{task}\n\n```\n{stat}\n```\n\n---\nCrew run `{run_id}`에서 에이전트 팀이 만든 변경입니다."
+    );
+    (format!("crew: {title}"), body)
 }
 
 #[derive(Serialize)]
@@ -478,7 +499,9 @@ async fn rerun_task(
     let (_, status, _) = latest_run(&st, m.workspace_id, task_id).await?;
     let blocked = match status.as_str() {
         "queued" | "running" => Some("이미 실행 중입니다"),
-        "review" | "applying" => Some("확인 대기 중인 변경을 먼저 반영하거나 버리세요"),
+        "review" | "applying" => {
+            Some("확인 대기 중인 변경을 먼저 반영하거나 버리거나 PR로 만드세요")
+        }
         _ => None,
     };
     if let Some(msg) = blocked {

@@ -538,14 +538,25 @@ async fn apply_result(
         (false, _) => "review",
         (true, ApplyAction::Merge) => "applied",
         (true, ApplyAction::Discard) => "rejected",
+        (true, ApplyAction::Pr) => "pr",
     };
-    sqlx::query("UPDATE runs SET status = $3, result = $4 WHERE id = $1 AND runner_id = $2 AND status = 'applying'")
-        .bind(run_id)
-        .bind(runner_id)
-        .bind(status)
-        .bind(message)
-        .execute(db)
-        .await?;
+    // Shown as a link in the web: only accept a plain https URL from the runner.
+    let pr_url = (ok
+        && action == ApplyAction::Pr
+        && message.starts_with("https://")
+        && !message.contains(char::is_whitespace))
+    .then_some(message);
+    sqlx::query(
+        "UPDATE runs SET status = $3, result = $4, pr_url = COALESCE($5, pr_url)
+         WHERE id = $1 AND runner_id = $2 AND status = 'applying'",
+    )
+    .bind(run_id)
+    .bind(runner_id)
+    .bind(status)
+    .bind(message)
+    .bind(pr_url)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

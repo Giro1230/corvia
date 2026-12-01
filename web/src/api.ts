@@ -48,6 +48,7 @@ export type Status =
   | 'applied'
   | 'rejected'
   | 'canceled'
+  | 'pr'
 export type TaskRow = {
   id: string
   body: string
@@ -84,6 +85,7 @@ export type TaskDetail = {
   diff_stat: string | null
   diff: string | null
   result: string | null
+  pr_url: string | null
   review_failed: boolean
   created_at: number
   started_at: number | null

@@ -546,3 +546,205 @@ async fn rerun_and_cancel(db: PgPool) {
         .2;
     assert_eq!(old["status"], "done");
 }
+
+/// Server + admin + a paired runner with the given projects.
+async fn start_with_runner(
+    db: PgPool,
+    projects: Vec<ProjectInfo>,
+) -> (axum::Router, String, String, Ws) {
+    crew_server::prepare(&db).await.unwrap();
+    let st = AppState::new(db, false, "t".into());
+    let router = app(st.clone(), "/nonexistent");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let server = app(st, "/nonexistent");
+    tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+    let (cookie, ws) = setup_admin(&router, "t").await;
+    let code = call(
+        &router,
+        "POST",
+        &format!("/api/w/{ws}/runners/pairing"),
+        Some(&cookie),
+        None,
+    )
+    .await
+    .2["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut pairing = dial(&addr, &format!("Pair {code}")).await.unwrap();
+    let ServerMsg::Paired { token } = recv(&mut pairing).await else {
+        panic!()
+    };
+    let mut runner = dial(&addr, &format!("Bearer {token}")).await.unwrap();
+    let clis = vec![CliInfo {
+        name: "claude".into(),
+        version: "1".into(),
+    }];
+    send(
+        &mut runner,
+        &RunnerMsg::Hello {
+            version: "0".into(),
+            clis,
+            skills: vec![],
+            projects,
+        },
+    )
+    .await;
+    for _ in 0..50 {
+        let r = call(
+            &router,
+            "GET",
+            &format!("/api/w/{ws}/runners"),
+            Some(&cookie),
+            None,
+        )
+        .await
+        .2;
+        if r[0]["online"] == true {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    (router, cookie, ws, runner)
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn project_pull_request(db: PgPool) {
+    let app_project = ProjectInfo {
+        name: "app".into(),
+        path: "/src/app".into(),
+        branch: "main".into(),
+    };
+    let (router, cookie, ws, mut runner) = start_with_runner(db, vec![app_project]).await;
+    let c = Some(cookie.as_str());
+    let projects = call(&router, "GET", &format!("/api/w/{ws}/projects"), c, None)
+        .await
+        .2;
+    let runner_id = projects[0]["runner_id"].as_str().unwrap().to_string();
+    let body = json!({"body": "add hello\nwith details", "project": {"runner_id": runner_id, "name": "app"}});
+    let id = call(
+        &router,
+        "POST",
+        &format!("/api/w/{ws}/tasks"),
+        c,
+        Some(body),
+    )
+    .await
+    .2["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task_url = format!("/api/w/{ws}/tasks/{id}");
+    let ServerMsg::Dispatch { run_id, .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    let changes = RunEvent::Changes {
+        branch: "crew/x".into(),
+        base_branch: "main".into(),
+        base_commit: "c".into(),
+        stat: " a | 1 +".into(),
+        diff: "+a".into(),
+    };
+    for event in [changes, RunEvent::Done] {
+        send(
+            &mut runner,
+            &RunnerMsg::Event {
+                run_id: run_id.clone(),
+                event,
+            },
+        )
+        .await;
+    }
+    wait_for(&router, &task_url, c, "review").await;
+
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            &format!("{task_url}/apply"),
+            c,
+            Some(json!({"action": "pr"}))
+        )
+        .await
+        .0,
+        202
+    );
+    let ServerMsg::Apply {
+        action,
+        title,
+        body,
+        ..
+    } = recv(&mut runner).await
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (action, title.as_str()),
+        (ApplyAction::Pr, "crew: add hello")
+    );
+    assert!(body.contains("with details") && body.contains("a | 1 +") && body.contains(&run_id));
+
+    // a non-URL "success" message is kept as text but never becomes the link
+    let bogus = RunnerMsg::ApplyResult {
+        run_id: run_id.clone(),
+        action,
+        ok: true,
+        message: "javascript:alert(1)".into(),
+    };
+    send(&mut runner, &bogus).await;
+    let d = wait_for(&router, &task_url, c, "pr").await;
+    assert_eq!(d["pr_url"], serde_json::Value::Null);
+
+    // re-run is allowed after a PR; the next PR's URL is stored
+    assert_eq!(
+        call(&router, "POST", &format!("{task_url}/rerun"), c, None)
+            .await
+            .0,
+        201
+    );
+    let ServerMsg::Dispatch { run_id, .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    let changes = RunEvent::Changes {
+        branch: "crew/y".into(),
+        base_branch: "main".into(),
+        base_commit: "c".into(),
+        stat: String::new(),
+        diff: "+b".into(),
+    };
+    for event in [changes, RunEvent::Done] {
+        send(
+            &mut runner,
+            &RunnerMsg::Event {
+                run_id: run_id.clone(),
+                event,
+            },
+        )
+        .await;
+    }
+    wait_for(&router, &task_url, c, "review").await;
+    call(
+        &router,
+        "POST",
+        &format!("{task_url}/apply"),
+        c,
+        Some(json!({"action": "pr"})),
+    )
+    .await;
+    let ServerMsg::Apply { .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    let url = "https://github.com/acme/app/pull/7";
+    send(
+        &mut runner,
+        &RunnerMsg::ApplyResult {
+            run_id,
+            action: ApplyAction::Pr,
+            ok: true,
+            message: url.into(),
+        },
+    )
+    .await;
+    assert_eq!(wait_for(&router, &task_url, c, "pr").await["pr_url"], url);
+}

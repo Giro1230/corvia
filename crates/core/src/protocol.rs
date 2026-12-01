@@ -33,6 +33,8 @@ pub enum ApplyAction {
     Merge,
     /// Delete the run's branch.
     Discard,
+    /// Push the run's branch to `origin` and open a pull request with `gh`.
+    Pr,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +83,11 @@ pub enum ServerMsg {
         action: ApplyAction,
         project: String,
         base_branch: String,
+        /// PR title and body (only for `Pr`).
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        body: String,
     },
 }
 

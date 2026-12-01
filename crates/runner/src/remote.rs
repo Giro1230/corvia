@@ -427,6 +427,8 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     action,
                     project,
                     base_branch,
+                    title,
+                    body,
                 } => {
                     let result = match local.projects.get(&project) {
                         None => Err(format!(
@@ -435,6 +437,9 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                         Some(repo) => match action {
                             ApplyAction::Merge => git::merge(repo, &run_id, &base_branch).await,
                             ApplyAction::Discard => git::discard(repo, &run_id).await,
+                            ApplyAction::Pr => {
+                                git::open_pr(repo, &run_id, &base_branch, &title, &body).await
+                            }
                         },
                     };
                     let (ok, message) = match result {

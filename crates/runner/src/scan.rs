@@ -7,7 +7,8 @@ use std::{
     time::Duration,
 };
 
-pub const CLIS: [&str; 3] = ["claude", "codex", "agy"];
+/// Agent CLIs, plus `gh` for opening pull requests.
+pub const CLIS: [&str; 4] = ["claude", "codex", "agy", "gh"];
 
 /// (cli, skill folder under $HOME)
 // ponytail: fixed known locations; make configurable when a CLI moves them.
