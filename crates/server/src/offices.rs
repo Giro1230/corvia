@@ -28,6 +28,10 @@ pub fn routes() -> Router<AppState> {
             put(rename).delete(remove),
         )
         .route("/w/{workspace_id}/offices/{office_id}/export", get(export))
+        .route(
+            "/w/{workspace_id}/offices/{office_id}/activity",
+            get(activity),
+        )
 }
 
 fn not_found() -> ApiError {
@@ -335,4 +339,113 @@ async fn import(
     }
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name }))))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Working {
+    agent: String,
+    task_id: Uuid,
+    task: String,
+    #[serde(skip)]
+    live: Option<String>,
+    #[serde(skip)]
+    instruction: String,
+    #[sqlx(skip)]
+    activity: String,
+}
+
+/// The newest line of a step's live text (a tool line or what it is writing).
+fn activity_of(live: Option<&str>, instruction: &str) -> String {
+    let line = live
+        .and_then(|l| {
+            l.lines()
+                .rev()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("```"))
+        })
+        .unwrap_or(instruction);
+    let cut: String = line.chars().take(90).collect();
+    if cut.len() < line.len() {
+        format!("{cut}…")
+    } else {
+        cut
+    }
+}
+
+/// Who in the office is working right now and on what, for the office view.
+async fn activity(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, office)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    let office = resolve(&st.db, m.workspace_id, Some(office)).await?;
+    let default = default_office(&st.db, m.workspace_id).await?;
+    let team: Vec<Agent> = agents::load(&st.db, office)
+        .await?
+        .into_iter()
+        .map(|a| a.agent)
+        .collect();
+    // steps running now in this office's tasks (tasks without an office belong to the default one)
+    let mut working: Vec<Working> = sqlx::query_as(
+        "SELECT s.agent_name AS agent, t.id AS task_id, t.body AS task, s.live, s.instruction
+         FROM steps s JOIN runs r ON r.id = s.run_id JOIN tasks t ON t.id = r.task_id
+         WHERE t.workspace_id = $1 AND COALESCE(t.office_id, $3) = $2
+           AND r.status = 'running' AND s.status = 'running'
+         ORDER BY s.started_at",
+    )
+    .bind(m.workspace_id)
+    .bind(office)
+    .bind(default)
+    .fetch_all(&st.db)
+    .await?;
+    for w in &mut working {
+        w.activity = activity_of(w.live.as_deref(), &w.instruction);
+    }
+    // a running run with no steps yet: the orchestrator is planning it
+    let planning: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id, t.body FROM runs r JOIN tasks t ON t.id = r.task_id
+         WHERE t.workspace_id = $1 AND COALESCE(t.office_id, $3) = $2 AND r.status = 'running'
+           AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.run_id = r.id)",
+    )
+    .bind(m.workspace_id)
+    .bind(office)
+    .bind(default)
+    .fetch_all(&st.db)
+    .await?;
+    working.extend(planning.into_iter().map(|(task_id, task)| Working {
+        agent: "orchestrator".into(),
+        task_id,
+        task,
+        live: None,
+        instruction: String::new(),
+        activity: "작업을 나누는 중".into(),
+    }));
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM runs r JOIN tasks t ON t.id = r.task_id
+         WHERE t.workspace_id = $1 AND COALESCE(t.office_id, $3) = $2 AND r.status = 'queued'",
+    )
+    .bind(m.workspace_id)
+    .bind(office)
+    .bind(default)
+    .fetch_one(&st.db)
+    .await?;
+    Ok(Json(
+        json!({ "agents": team, "working": working, "queued": queued }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn activity_is_the_newest_line() {
+        assert_eq!(
+            super::activity_of(Some("▸ Read a.py\n▸ Edit a.py\n\n"), "x"),
+            "▸ Edit a.py"
+        );
+        assert_eq!(super::activity_of(Some("```\n"), "지시"), "지시");
+        assert_eq!(
+            super::activity_of(None, &"가".repeat(100)).chars().count(),
+            91
+        );
+    }
 }

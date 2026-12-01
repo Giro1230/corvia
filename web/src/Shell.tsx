@@ -4,6 +4,7 @@ import { Board } from './Board'
 import { usePath, usePoll } from './hooks'
 import { Inbox } from './Inbox'
 import { need } from './needs'
+import { Office as OfficeView } from './Office'
 import { Link } from './Link'
 import { Settings } from './Settings'
 import { Skills } from './Skills'
@@ -39,6 +40,7 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <span className="muted">{ws.name}</span>
         <nav>
           {tab('/', '작업', section === '' || section === 'tasks')}
+          {tab('/office', '오피스', section === 'office')}
           {tab('/board', '보드', section === 'board')}
           <Link to="/inbox" aria-current={section === 'inbox' ? 'page' : undefined}>
             수신함
@@ -52,7 +54,9 @@ export function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <span className="muted">{me.name}</span>
         <button className="ghost" onClick={onLogout}>로그아웃</button>
       </header>
-      {section === 'board' ? (
+      {section === 'office' ? (
+        <OfficeView base={base} {...officeProps} />
+      ) : section === 'board' ? (
         <Board tasks={tasks} />
       ) : section === 'inbox' ? (
         <Inbox base={base} tasks={tasks} reload={reloadTasks} />

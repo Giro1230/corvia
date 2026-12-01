@@ -312,3 +312,77 @@ async fn offices(db: PgPool) {
         409
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn office_activity(db: PgPool) {
+    crew_server::prepare(&db).await.unwrap();
+    let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
+    let (cookie, ws) = setup_admin(&router, "t").await;
+    let c = Some(cookie.as_str());
+    let dev = call(&router, "GET", &format!("/api/w/{ws}/offices"), c, None)
+        .await
+        .2[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let url = format!("/api/w/{ws}/offices/{dev}/activity");
+
+    let idle = call(&router, "GET", &url, c, None).await.2;
+    assert_eq!(
+        (
+            idle["agents"].as_array().unwrap().len(),
+            idle["working"].as_array().unwrap().len(),
+            idle["queued"].as_i64()
+        ),
+        (4, 0, Some(0))
+    );
+
+    // one run planning, one with coder mid-step, one queued (no runner)
+    for (body, status) in [
+        ("plan me", "running"),
+        ("code me", "running"),
+        ("wait", "queued"),
+    ] {
+        sqlx::query(
+            "WITH t AS (INSERT INTO tasks (workspace_id, body) VALUES ($1::uuid, $2) RETURNING id)
+             INSERT INTO runs (task_id, workspace_id, status) SELECT id, $1::uuid, $3 FROM t",
+        )
+        .bind(&ws)
+        .bind(body)
+        .bind(status)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO steps (run_id, idx, agent_name, instruction, live, status)
+         SELECT r.id, 0, 'coder', '짜라', E'▸ Read calc.py\\n▸ Edit calc.py\\n', 'running'
+         FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.body = 'code me'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let a = call(&router, "GET", &url, c, None).await.2;
+    let mut working: Vec<(String, String)> = a["working"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            (
+                w["agent"].as_str().unwrap().into(),
+                w["activity"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    working.sort();
+    assert_eq!(
+        working,
+        [
+            ("coder".into(), "▸ Edit calc.py".into()),
+            ("orchestrator".into(), "작업을 나누는 중".into())
+        ]
+    );
+    assert_eq!(a["queued"], 1);
+    assert!(a["working"][0].get("live").is_none()); // only the activity line goes out
+}

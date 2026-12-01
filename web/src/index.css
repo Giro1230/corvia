@@ -239,3 +239,35 @@ label.button.file:focus-within { outline: 2px solid var(--accent); outline-offse
 .office-form { display: grid; gap: .6rem; }
 .office-form select { width: 100%; }
 label.button.ghost { color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: .2rem .55rem; font-size: .8rem; font-weight: 400; }
+
+/* office view: the floor plan carries the page; the side panel says the same in words */
+.office { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.5rem; padding: 1.5rem; align-items: start; }
+@media (max-width: 960px) { .office { grid-template-columns: 1fr; } }
+.floor { width: 100%; height: auto; display: block; }
+.seat { cursor: pointer; }
+.seat:focus { outline: none; }
+.seat:focus-visible > :nth-child(2), .seat:focus-visible rect:first-of-type { stroke: var(--accent); }
+.seat .initial { fill: #141c22; font-size: 22px; font-weight: 700; }
+.seat .name { fill: var(--text); font-size: 17px; font-weight: 600; }
+.seat .name.idle { fill: var(--muted); }
+.seat .cli { fill: var(--muted); font-size: 13px; }
+.seat .glow { animation: lamp 3.2s ease-in-out infinite; }
+@keyframes lamp { 50% { opacity: .65; } }
+.seat .typing circle { animation: dot 1.2s infinite; }
+.seat .typing circle:nth-child(3) { animation-delay: .2s; }
+.seat .typing circle:nth-child(4) { animation-delay: .4s; }
+@keyframes dot { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .seat .glow, .seat .typing circle { animation: none; } }
+.office-side { display: grid; gap: .9rem; align-content: start; }
+.office-side h2 { margin: 0; }
+.office-side select { width: 100%; }
+.now { display: grid; gap: .9rem; }
+.now li { display: grid; gap: .2rem; padding-left: .2rem; }
+.now .who { display: flex; align-items: center; gap: .5rem; }
+.now .dot { width: .6rem; height: .6rem; }
+
+header nav a { white-space: nowrap; }
+@media (max-width: 760px) {
+  .home header { flex-wrap: wrap; gap: .5rem 1rem; padding: .75rem 1rem; }
+  header nav { order: 3; width: 100%; margin-left: 0; overflow-x: auto; }
+}
