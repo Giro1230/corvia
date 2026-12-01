@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type Agent, type Project, type Runner, type Status, type TaskDetail, type TaskRow } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
@@ -23,7 +23,8 @@ export const PR_CONFIRM =
   '이 브랜치를 러너 PC 저장소의 origin에 push하고 GitHub PR을 만듭니다. 외부에 공개됩니다. 계속할까요?'
 const RERUNNABLE: Status[] = ['done', 'failed', 'applied', 'rejected', 'canceled', 'pr']
 const passed = (review: string) => review.trimStart().replace(/^[`*]+/, '').toUpperCase().startsWith('LGTM')
-const detailInterval = (t?: TaskDetail) => (t && SETTLED.includes(t.status) ? 0 : 1500)
+// running steps stream their live text, so poll faster while something runs
+const detailInterval = (t?: TaskDetail) => (!t ? 1500 : SETTLED.includes(t.status) ? 0 : t.status === 'running' ? 1000 : 1500)
 
 export function Badge({ status }: { status: Status }) {
   return <span className={`badge ${status}`}>{STATUS[status]}</span>
@@ -97,7 +98,9 @@ export function Tasks({
       </aside>
       <section className="detail">
         {taskId ? (
-          <Detail key={taskId} path={`${base}/tasks/${taskId}`} />
+          <Guard key={taskId}>
+            <Detail path={`${base}/tasks/${taskId}`} />
+          </Guard>
         ) : (
           <div className="empty">
             <h2>팀에게 일을 맡겨 보세요</h2>
@@ -255,6 +258,8 @@ function Detail({ path }: { path: string }) {
               <Suspense fallback={<pre>{s.output}</pre>}>
                 <Markdown text={s.output} />
               </Suspense>
+            ) : s.live ? (
+              <Live text={s.live} />
             ) : (
               s.status === 'running' && <p className="muted">작업 중…</p>
             )}
@@ -263,7 +268,7 @@ function Detail({ path }: { path: string }) {
                 <summary className="small">실행 당시 설정</summary>
                 <p className="small muted">
                   CLI {s.agent_snapshot.cli} · 모델 {s.agent_snapshot.model ?? '기본값'}
-                  {s.agent_snapshot.skills.length > 0 && ` · 스킬 ${s.agent_snapshot.skills.join(', ')}`}
+                  {s.agent_snapshot.skills?.length > 0 && ` · 스킬 ${s.agent_snapshot.skills.join(', ')}`}
                 </p>
                 <pre>{s.agent_snapshot.persona}</pre>
               </details>
@@ -319,4 +324,38 @@ function Diff({ text }: { text: string }) {
       })}
     </pre>
   )
+}
+
+/** A running step's live text, kept scrolled to the newest line. Tool lines start with ▸. */
+function Live({ text }: { text: string }) {
+  const ref = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
+  }, [text])
+  return (
+    <pre ref={ref} className="live" aria-label="진행 중인 출력">
+      {text.split('\n').map((line, i) => (
+        <span key={i} className={line.startsWith('▸') ? 'tool' : undefined}>
+          {line}
+          {'\n'}
+        </span>
+      ))}
+      <span className="cursor" aria-hidden="true">▍</span>
+    </pre>
+  )
+}
+
+/** A task whose data the page can't render shows an error here instead of blanking the app. */
+class Guard extends Component<{ children: ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {}
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    return this.state.error ? (
+      <p className="error" role="alert">이 작업을 표시하지 못했습니다: {this.state.error.message}</p>
+    ) : (
+      this.props.children
+    )
+  }
 }

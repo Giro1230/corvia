@@ -219,6 +219,7 @@ fn log_event(run_id: &str, e: &RunEvent) {
     match e {
         RunEvent::Plan { .. } => println!("  [{run_id}] plan ready"),
         RunEvent::StepStart { agent, .. } => println!("  [{run_id}] {agent} working"),
+        RunEvent::StepProgress { .. } => {}
         RunEvent::StepDone { output, .. } => {
             println!("  [{run_id}] step done ({} chars)", output.len())
         }
@@ -267,7 +268,7 @@ async fn execute(
     agents: Vec<Agent>,
     project: Option<&str>,
     local: &Local,
-    send: &impl Fn(RunEvent),
+    send: &(impl Fn(RunEvent) + Sync),
     cancel: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let agents: BTreeMap<String, Agent> = agents.into_iter().map(|a| (a.name.clone(), a)).collect();

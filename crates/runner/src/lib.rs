@@ -6,3 +6,4 @@ pub mod local;
 pub mod remote;
 pub mod run;
 pub mod scan;
+pub mod stream;

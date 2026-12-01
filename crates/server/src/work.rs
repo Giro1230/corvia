@@ -287,6 +287,8 @@ struct StepRow {
     agent_snapshot: Option<Value>,
     instruction: String,
     output: Option<String>,
+    /// Live text while the step runs.
+    live: Option<String>,
     status: String,
     started_at: f64,
     finished_at: Option<f64>,
@@ -338,7 +340,7 @@ async fn get_task(
     .fetch_all(&st.db)
     .await?;
     task.steps = sqlx::query_as(
-        "SELECT idx, agent_name, agent_snapshot, instruction, output, status,
+        "SELECT idx, agent_name, agent_snapshot, instruction, output, live, status,
                 extract(epoch FROM started_at)::float8 AS started_at,
                 extract(epoch FROM finished_at)::float8 AS finished_at
          FROM steps WHERE run_id = $1 ORDER BY idx",

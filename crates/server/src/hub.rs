@@ -486,9 +486,22 @@ async fn handle_event(
             .execute(db)
             .await?;
         }
+        RunEvent::StepProgress { idx, text } => {
+            sqlx::query(
+                "UPDATE steps SET live = $4
+                 WHERE run_id = $1 AND idx = $3 AND status = 'running' AND EXISTS (
+                     SELECT 1 FROM runs WHERE id = $1 AND runner_id = $2 AND status = 'running')",
+            )
+            .bind(run_id)
+            .bind(runner_id)
+            .bind(idx as i32)
+            .bind(text)
+            .execute(db)
+            .await?;
+        }
         RunEvent::StepDone { idx, output } => {
             sqlx::query(
-                "UPDATE steps SET output = $4, status = 'done', finished_at = now()
+                "UPDATE steps SET output = $4, live = NULL, status = 'done', finished_at = now()
                  WHERE run_id = $1 AND idx = $3 AND EXISTS (
                      SELECT 1 FROM runs WHERE id = $1 AND runner_id = $2 AND status = 'running')",
             )

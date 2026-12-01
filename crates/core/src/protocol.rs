@@ -103,6 +103,11 @@ pub enum RunEvent {
         agent: String,
         instruction: String,
     },
+    /// While a step runs: everything it has written and done so far (replaces the last one).
+    StepProgress {
+        idx: u32,
+        text: String,
+    },
     StepDone {
         idx: u32,
         output: String,

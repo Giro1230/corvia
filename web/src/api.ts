@@ -67,6 +67,7 @@ export type Step = {
   agent_snapshot: Omit<Agent, 'version'> | null
   instruction: string
   output: string | null
+  live: string | null
   status: 'running' | 'done' | 'failed'
   started_at: number
   finished_at: number | null

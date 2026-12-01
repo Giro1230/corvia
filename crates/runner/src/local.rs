@@ -16,7 +16,7 @@ pub fn load_agents(dir: &Path) -> Result<BTreeMap<String, Agent>, String> {
     Ok(agents)
 }
 
-pub async fn run(dir: &Path, task: &str, on: impl FnMut(RunEvent)) -> Result<(), String> {
+pub async fn run(dir: &Path, task: &str, on: impl Fn(RunEvent) + Sync) -> Result<(), String> {
     let agents = load_agents(&dir.join("agents"))?;
     let skill = |n: &str| {
         fs::read_to_string(dir.join("skills").join(format!("{n}.md")))

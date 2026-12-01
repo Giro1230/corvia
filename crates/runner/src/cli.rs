@@ -1,6 +1,12 @@
-use crate::exec;
+use crate::{exec, stream::Stream};
 use crew_core::agent::Agent;
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// At most this often a step's live text goes to the server.
+const PROGRESS_EVERY: Duration = Duration::from_millis(700);
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -19,6 +25,12 @@ pub fn command(a: &Agent, prompt: &str, edit: bool) -> Result<Vec<String>, Strin
         "agy" => vec![],
         other => return Err(format!("unknown cli: {other}")),
     };
+    // streaming JSON, so progress can be shown while the CLI works (parsed in `stream`)
+    match a.cli.as_str() {
+        "claude" => args.extend(["--output-format=stream-json".into(), "--verbose".into()]),
+        "codex" => args.push("--json".into()),
+        _ => args.push("--output-format=stream-json".into()),
+    }
     if let Some(m) = &a.model {
         args.push(format!("--model={m}"));
     }
@@ -38,10 +50,31 @@ pub fn command(a: &Agent, prompt: &str, edit: bool) -> Result<Vec<String>, Strin
     Ok(args)
 }
 
-/// Runs the agent's CLI. With `cwd` (a project worktree) the CLI may edit files there.
-pub async fn ask(a: &Agent, prompt: &str, cwd: Option<&Path>) -> Result<String, String> {
+/// Runs the agent's CLI and returns its final answer. With `cwd` (a project worktree)
+/// the CLI may edit files there. `progress` gets the live text, throttled.
+pub async fn ask(
+    a: &Agent,
+    prompt: &str,
+    cwd: Option<&Path>,
+    progress: &(dyn Fn(String) + Sync),
+) -> Result<String, String> {
     let limit = a.timeout_secs.map_or(DEFAULT_TIMEOUT, Duration::from_secs);
-    exec::run(&a.cli, &command(a, prompt, cwd.is_some())?, limit, cwd).await
+    let mut stream = Stream::default();
+    let mut last: Option<Instant> = None;
+    exec::run_lines(
+        &a.cli,
+        &command(a, prompt, cwd.is_some())?,
+        limit,
+        cwd,
+        |line| {
+            if stream.feed(&a.cli, line) && last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                last = Some(Instant::now());
+                progress(stream.live.clone());
+            }
+        },
+    )
+    .await?;
+    stream.finish()
 }
 
 #[cfg(test)]
@@ -54,13 +87,21 @@ mod tests {
         let p = "--dangerously-bypass-approvals-and-sandbox";
         assert_eq!(
             command(&a, p, false).unwrap(),
-            ["exec", "--skip-git-repo-check", "--model=m", "--", p]
+            [
+                "exec",
+                "--skip-git-repo-check",
+                "--json",
+                "--model=m",
+                "--",
+                p
+            ]
         );
         assert_eq!(
             command(&a, "P", true).unwrap(),
             [
                 "exec",
                 "--skip-git-repo-check",
+                "--json",
                 "--model=m",
                 "--sandbox=workspace-write",
                 "--",
@@ -71,10 +112,20 @@ mod tests {
         a.model = None;
         assert_eq!(
             command(&a, p, true).unwrap(),
-            ["-p", "--permission-mode=acceptEdits", "--", p]
+            [
+                "-p",
+                "--output-format=stream-json",
+                "--verbose",
+                "--permission-mode=acceptEdits",
+                "--",
+                p
+            ]
         );
         a.cli = "agy".into();
-        assert_eq!(command(&a, p, false).unwrap(), [format!("-p={p}")]);
+        assert_eq!(
+            command(&a, p, false).unwrap(),
+            ["--output-format=stream-json".to_string(), format!("-p={p}")]
+        );
         a.cli = "nope".into();
         assert!(command(&a, "P", false).is_err());
     }

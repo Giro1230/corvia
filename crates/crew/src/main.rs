@@ -58,7 +58,10 @@ fn print_event(e: RunEvent) {
             agent, instruction, ..
         } => println!("=== {agent} ===\n> {instruction}\n"),
         RunEvent::StepDone { output, .. } => println!("{output}\n"),
-        RunEvent::Failed { .. } | RunEvent::Changes { .. } | RunEvent::Done => {}
+        RunEvent::Failed { .. }
+        | RunEvent::Changes { .. }
+        | RunEvent::StepProgress { .. }
+        | RunEvent::Done => {}
     }
 }
 

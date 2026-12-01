@@ -9,10 +9,12 @@ use std::{collections::BTreeMap, future::Future, path::Path};
 
 /// One CLI call. A trait so tests can run the flow with a fake CLI.
 pub trait Ask {
+    /// `progress` receives the step's live text while it runs.
     fn ask(
         &self,
         agent: &Agent,
         prompt: &str,
+        progress: &(dyn Fn(String) + Sync),
     ) -> impl Future<Output = Result<String, String>> + Send;
 }
 
@@ -26,8 +28,9 @@ impl Ask for Cli<'_> {
         &self,
         agent: &Agent,
         prompt: &str,
+        progress: &(dyn Fn(String) + Sync),
     ) -> impl Future<Output = Result<String, String>> + Send {
-        crate::cli::ask(agent, prompt, self.cwd)
+        crate::cli::ask(agent, prompt, self.cwd, progress)
     }
 }
 
@@ -40,7 +43,7 @@ pub async fn orchestrate(
     task: &str,
     skill_doc: impl Fn(&str) -> Result<String, String>,
     ask: &impl Ask,
-    mut on: impl FnMut(RunEvent),
+    on: impl Fn(RunEvent) + Sync,
 ) -> Result<(), String> {
     let orch = agents.get("orchestrator").ok_or("no orchestrator agent")?;
     let team: Vec<&Agent> = agents
@@ -52,6 +55,7 @@ pub async fn orchestrate(
         .ask(
             orch,
             &plan_prompt(&system_prompt(orch, &skill_doc)?, &team, task),
+            &|_| {},
         )
         .await?;
     on(RunEvent::Plan {
@@ -68,7 +72,7 @@ pub async fn orchestrate(
         task,
         skill_doc: &skill_doc,
         ask,
-        on: &mut on,
+        on: &on,
         idx: 0,
     };
     let mut prev = String::new();
@@ -111,7 +115,7 @@ struct Steps<'a, S, A, O> {
     task: &'a str,
     skill_doc: &'a S,
     ask: &'a A,
-    on: &'a mut O,
+    on: &'a O,
     idx: u32,
 }
 
@@ -119,7 +123,7 @@ impl<S, A, O> Steps<'_, S, A, O>
 where
     S: Fn(&str) -> Result<String, String>,
     A: Ask,
-    O: FnMut(RunEvent),
+    O: Fn(RunEvent) + Sync,
 {
     /// One step: events around one CLI call. Review agents get the verdict rule appended.
     async fn run(&mut self, a: &Agent, instruction: &str, prev: &str) -> Result<String, String> {
@@ -134,9 +138,15 @@ where
         if a.review {
             system.push_str(REVIEW_RULE);
         }
+        let on = self.on;
+        let progress = move |text: String| on(RunEvent::StepProgress { idx, text });
         let output = self
             .ask
-            .ask(a, &step_prompt(&system, self.task, prev, instruction))
+            .ask(
+                a,
+                &step_prompt(&system, self.task, prev, instruction),
+                &progress,
+            )
             .await?;
         (self.on)(RunEvent::StepDone {
             idx,
@@ -179,7 +189,9 @@ mod tests {
             &self,
             a: &Agent,
             prompt: &str,
+            progress: &(dyn Fn(String) + Sync),
         ) -> impl Future<Output = Result<String, String>> + Send {
+            progress(format!("{} 작성 중", a.name));
             let mut calls = self.calls.lock().unwrap();
             calls.push((a.name.clone(), prompt.to_string()));
             let out = match a.name.as_str() {
@@ -196,15 +208,31 @@ mod tests {
             reviews: Mutex::new(verdicts.iter().map(|v| v.to_string()).collect()),
             ..Default::default()
         };
-        let mut steps = vec![];
-        let on = |e: RunEvent| {
-            if let RunEvent::StepStart { agent, .. } = e {
-                steps.push(agent);
-            }
-        };
+        let events = Mutex::new(vec![]);
+        let on = |e: RunEvent| events.lock().unwrap().push(e);
         orchestrate(&team(), "task", |_| Ok(String::new()), &fake, on)
             .await
             .unwrap();
+        let events = events.into_inner().unwrap();
+        // every step streams progress between its start and its end
+        for w in events.windows(2) {
+            if let RunEvent::StepStart { idx, agent, .. } = &w[0] {
+                assert_eq!(
+                    w[1],
+                    RunEvent::StepProgress {
+                        idx: *idx,
+                        text: format!("{agent} 작성 중")
+                    }
+                );
+            }
+        }
+        let steps = events
+            .into_iter()
+            .filter_map(|e| match e {
+                RunEvent::StepStart { agent, .. } => Some(agent),
+                _ => None,
+            })
+            .collect();
         (steps, fake.calls.into_inner().unwrap())
     }
 

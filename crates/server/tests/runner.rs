@@ -142,6 +142,31 @@ async fn pair_dispatch_and_report(db: PgPool) {
             agent: "coder".into(),
             instruction: "write".into(),
         },
+        RunEvent::StepProgress {
+            idx: 0,
+            text: "▸ Write main.rs".into(),
+        },
+    ] {
+        send(
+            &mut runner,
+            &RunnerMsg::Event {
+                run_id: run_id.clone(),
+                event,
+            },
+        )
+        .await;
+    }
+    // live text is visible while the step runs...
+    let mut live = serde_json::Value::Null;
+    for _ in 0..50 {
+        live = call(&router, "GET", &task_url, c, None).await.2["steps"][0]["live"].clone();
+        if !live.is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(live, "▸ Write main.rs");
+    for event in [
         RunEvent::StepDone {
             idx: 0,
             output: "fn main() {}".into(),
@@ -178,6 +203,7 @@ async fn pair_dispatch_and_report(db: PgPool) {
         (Some("coder"), Some("fn main() {}"))
     );
     assert_eq!(step["agent_snapshot"]["cli"], "claude"); // config at run time is kept
+    assert!(step["live"].is_null()); // ...and cleared once it is done
 
     // removing the runner disconnects it and its token stops working
     let runner_id = runners[0]["id"].as_str().unwrap();

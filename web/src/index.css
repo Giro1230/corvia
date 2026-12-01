@@ -218,3 +218,9 @@ a.card-link:hover { border-color: var(--accent); }
 .inbox { display: grid; gap: .8rem; }
 .inbox .title a { color: var(--text); }
 .inbox p { margin: .5rem 0; }
+
+.live { max-height: 18rem; overflow: auto; border-color: #6b5a2e; }
+.live .tool { color: #8ab4f8; }
+.live .cursor { color: #f2c66d; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .live .cursor { animation: none; } }
