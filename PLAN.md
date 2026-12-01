@@ -1,0 +1,451 @@
+# Crew — 오픈 소스 AI 에이전트 팀 기획서
+
+> 가칭 "Crew". 이름·캐릭터·비주얼은 자체 제작한다 (참고 제품의 시각 요소를 복제하지 않는다).
+> 참고 제품 화면 분석: [reference/README.md](reference/README.md) (내부용, 공개 저장소 제외)
+> **방향: 오픈 소스로 공개하고, 셀프호스팅으로 먼저 완성한다. 사업화(호스팅 유료화)는 반응을 보고 나중에 판단한다.**
+
+## 1. 한 줄 정의
+
+**내가 이미 쓰는 AI CLI(Claude Code · Codex · Antigravity)를 하나의 팀으로 묶어, 역할 · 페르소나 · 스킬을 주고 일을 나눠 맡기는 오픈 소스 웹 서비스.**
+
+### 누구를 위한가
+- 여러 AI 구독을 이미 쓰는 개인 개발자 / 소규모 팀
+- "설계는 A, 구현은 B, 리뷰는 C"처럼 모델별 강점을 섞고 싶은 사람
+
+### 차별점
+| | 일반 에이전트 도구 | Crew |
+|---|---|---|
+| 모델 | 한 회사 모델 | **에이전트마다 다른 CLI/모델 혼합** |
+| 비용 | API 사용량 과금 | **사용자의 기존 구독 그대로** (API 키 불필요) |
+| 스킬 | 도구 전용 형식 | **이미 설치된 CLI 스킬을 스캔해 재사용** |
+| 가시성 | 로그 텍스트 | 누가 · 어떤 스킬로 · 무엇을 했는지 실시간 타임라인 |
+| 소스 | 비공개 | **전부 공개** — 내 PC에서 코드를 실행하는 러너를 직접 확인 가능 |
+
+### 오픈 소스 원칙
+- 저장소 하나 (모노레포), 서버 · 러너 · 웹 모두 공개
+- `docker compose up` 한 줄로 셀프호스팅
+- 셀프호스팅 버전에 기능 제한 없음 (결제 · 한도 코드는 기본 꺼짐)
+- 공개 시점: **MVP(Step 5) 직후**. 그 전까지는 비공개 저장소에서 개발
+
+### 라이선스
+| 대상 | 라이선스 | 이유 |
+|---|---|---|
+| 서버 (`src/server`, `web/`) | **AGPL-3.0** | 누군가 수정해서 호스팅하면 수정본도 공개해야 함 → 비공개 무임승차 방지 |
+| 러너 · 공용 (`src/runner`, `src/core`) | **MIT** | 사용자 PC에 설치되는 부분은 제약 없이 쓰고 확인할 수 있게 |
+| 스킬 라이브러리 | 재배포 안 함 | 원 저장소에서 설치하는 링크 방식. 각 스킬의 라이선스를 목록에 표시 |
+
+> 러너를 MIT로 따로 쓰려면 서버와 러너를 별도 crate로 나눈다 (Cargo workspace: `crates/core`, `crates/runner`, `crates/server`).
+
+---
+
+## 2. 핵심 설계 결정: 클라우드 + 로컬 러너
+
+SaaS지만 **AI CLI는 사용자 PC에서 실행**한다.
+
+- CLI 구독 로그인은 사용자 개인 계정이다 → 우리 서버에서 대신 돌리면 안 된다 (약관 · 보안).
+- 코드도 사용자 PC에 있다 → 소스를 서버로 올릴 필요가 없다.
+- 그래서 사용자 PC에 **러너(runner)** 를 설치하고, 러너가 서버에 **바깥 방향으로** 연결해 작업을 받아 실행한다.
+
+```
+[브라우저] ⇄ [Crew 클라우드: 계획 · 상태 · 기록 · 결제]
+                        ⇅ WebSocket (러너가 먼저 연결)
+              [사용자 PC: crew runner → claude / codex / agy]
+```
+
+| 서버에 저장 | 서버에 저장하지 않음 |
+|---|---|
+| 계정, 워크스페이스, 에이전트 · 페르소나 설정 | CLI 로그인 토큰 |
+| 작업, 단계별 결과 텍스트, diff 요약 | 소스 코드 전체 |
+| 결제 · 사용량 | 로컬 파일 경로 밖의 데이터 |
+
+### 배포 형태
+| 형태 | 서버 위치 | 대상 | 시기 |
+|---|---|---|---|
+| **로컬 1인** | 내 PC (`crew server` + `crew runner` 동시 실행) | 개인 | MVP |
+| **셀프호스팅** | 팀 서버 (`docker compose`) | 팀 | MVP 이후 |
+| **호스팅 클라우드** | 우리가 운영 | 설치가 귀찮은 사람 | 반응 보고 결정 |
+
+> 추가 옵션: 러너 없이 쓰고 싶은 사용자를 위한 **클라우드 러너 + BYOK(사용자 API 키)**.
+
+---
+
+## 3. 핵심 개념
+
+| 개념 | 정의 |
+|---|---|
+| **Workspace** | 결제 · 멤버 단위 (개인 또는 팀) |
+| **Runner** | 사용자 PC에서 도는 실행기. 워크스페이스에 페어링됨 |
+| **Project** | 러너가 접근하는 로컬 저장소 폴더 |
+| **Office** | 팀 템플릿 (개발 / 문서 / 리서치). 에이전트 묶음 + 기본 흐름 |
+| **Agent** | CLI + 모델 + 페르소나 + 배정된 스킬 |
+| **Skill** | 러너가 스캔한 로컬 CLI 스킬 또는 사용자가 작성한 지침 문서 |
+| **Task** | 사용자가 맡긴 일 1건 (작업 보드의 카드) |
+| **Run / Step** | Task 실행 1회와 그 안의 에이전트별 단계 |
+| **Inbox item** | 사람의 판단이 필요한 것 (변경 승인, 질문, 실패) |
+
+### 기본 개발 오피스 구성 (예시)
+
+| 역할 | 기본 CLI | 하는 일 |
+|---|---|---|
+| 팀장 | claude | 작업 분해 · 분배 |
+| 리서처 | agy | 웹 검색 · 자료 조사 |
+| 설계 | claude | 구현 계획 |
+| 개발 | codex | 코드 수정 |
+| 리뷰 | claude | 버그 · 엣지 케이스 |
+| 테스트 | codex | 테스트 작성 · 실행 |
+
+---
+
+## 4. 아키텍처
+
+### 4.1 전체 구조 (모놀리식)
+
+서버는 **Rust 바이너리 하나** (`crew server`)가 API · WebSocket 허브 · 작업 큐 · React 정적 파일을 모두 맡는다.
+러너도 **같은 코드베이스의 같은 바이너리** (`crew runner`)로 배포한다.
+
+```mermaid
+flowchart LR
+    B[브라우저<br/>React SPA]
+
+    subgraph Cloud[Crew 클라우드 · 단일 바이너리 crew server]
+        WEB[정적 파일<br/>rust-embed]
+        API[REST API]
+        AUTH[인증 · 세션<br/>GitHub/Google OAuth]
+        HUB[실시간 허브<br/>브라우저 SSE · 러너 WS]
+        ORC[오케스트레이터<br/>계획 · 상태 머신]
+        Q[작업 큐<br/>Postgres SKIP LOCKED]
+        BILL[결제 · 한도<br/>Stripe 웹훅]
+        API --> ORC --> Q
+        Q --> HUB
+        API --> AUTH
+        API --> BILL
+    end
+
+    DB[(Postgres)]
+
+    subgraph PC[사용자 PC · crew runner]
+        CONN[WS 클라이언트<br/>러너 토큰]
+        EXEC[실행기<br/>프로세스 · 타임아웃]
+        WT[git worktree<br/>작업별 격리]
+        SCAN[스캐너<br/>CLI 버전 · 스킬]
+        CONN --> EXEC --> WT
+        CONN --> SCAN
+    end
+
+    B -- HTTPS / SSE --> Cloud
+    Cloud --- DB
+    CONN -- WSS 바깥 방향 연결 --> HUB
+    EXEC --> C1[claude]
+    EXEC --> C2[codex]
+    EXEC --> C3[agy]
+```
+
+### 4.2 작업 1건의 흐름
+
+```mermaid
+sequenceDiagram
+    participant W as 브라우저
+    participant S as 서버
+    participant R as 러너 (사용자 PC)
+    participant X as CLI들
+
+    W->>S: POST /tasks {project, office, 내용}
+    S->>S: Task 생성 · 큐에 등록
+    S->>R: dispatch(run) via WS
+    R->>R: git worktree 생성 (crew/task-123)
+    R->>X: 팀장 CLI → 계획
+    R-->>S: event: plan
+    S-->>W: SSE: plan
+    loop 각 단계
+        R->>X: 페르소나 + 스킬 + 이전 결과 + 지시
+        R-->>S: event: step_start / step_done
+        S-->>W: SSE 중계 + DB 저장
+    end
+    R-->>S: event: done {diff 요약}
+    S->>S: Inbox 항목 생성 (변경 승인 요청)
+    W->>S: 승인
+    S->>R: apply (브랜치 merge 또는 PR 생성)
+    R-->>S: 반영 완료
+```
+
+### 4.3 Task 상태 머신
+
+```
+접수 → 계획 중 → 실행 중 → 확인 대기 → 반영 완료
+                    ↓           ↓
+                  실패        반려 → (재실행 | 종료)
+```
+
+### 4.4 데이터 모델 (Postgres)
+
+```
+users(id, email, name, created_at)
+workspaces(id, name, plan, stripe_customer_id)
+memberships(user_id, workspace_id, role)            -- owner | member
+runners(id, workspace_id, name, token_hash, last_seen, cli_versions jsonb)
+projects(id, workspace_id, runner_id, name, local_path)
+offices(id, workspace_id, name, template)
+agents(id, office_id, name, role, cli, model, effort, persona, avatar, version, updated_at)
+agent_versions(agent_id, version, config jsonb, changed_by, changed_at)   -- 수정 이력 · 되돌리기
+skills(id, workspace_id, runner_id, name, source, body, assignable)
+agent_skills(agent_id, skill_id)
+tasks(id, workspace_id, project_id, office_id, title, body, status, overrides jsonb, created_by)
+runs(id, task_id, plan jsonb, status, started_at, finished_at)
+steps(id, run_id, idx, agent_id, agent_version, agent_snapshot jsonb,     -- 실행 당시 설정 전체
+      instruction, output, duration_ms, status)
+inbox_items(id, workspace_id, task_id, kind, payload jsonb, resolved_at)
+usage(workspace_id, month, runs, steps)
+audit_log(id, workspace_id, actor, action, target, at)
+```
+
+### 4.4.1 에이전트 설정 저장 (모델 · 역할 · 페르소나 · 스킬)
+
+**원칙 3가지**
+
+1. **원본은 DB** — 웹에서 수정하면 `agents`에 저장. 여러 러너 · 멤버가 같은 설정을 공유
+2. **실행 시점 스냅샷** — 작업을 실행할 때 그 순간의 설정을 `steps.agent_snapshot`에 통째로 복사.
+   나중에 설정을 바꿔도 과거 기록은 "그때 어떤 CLI · 모델 · 페르소나 · 스킬로 돌았는지" 그대로 남음 → 비교 · 재현 가능.
+   이미 큐에 들어간 작업은 **등록 당시 설정으로 계속 실행**
+3. **원하는 설정 ≠ 실행 가능 여부** — DB에는 "원하는 것", 러너는 `hello`로 "가능한 것"(설치된 CLI · 모델 · 스킬)을 보고.
+   서버가 dispatch 전에 대조하고, 안 맞으면 수신함에 "reviewer의 codex를 쓸 수 없음 → 다른 CLI로 실행?" 항목 생성
+
+```mermaid
+flowchart LR
+    E[웹에서 수정] --> A[(agents<br/>현재 설정)]
+    A -- 수정마다 1줄 --> V[(agent_versions<br/>이력 v1, v2, …)]
+    A -- 작업 실행 시 복사 --> S[(steps.agent_snapshot)]
+    R[러너 hello<br/>가능한 CLI · 모델] --> C{dispatch 전 대조}
+    A --> C
+    C -- OK --> S
+    C -- 불일치 --> I[수신함]
+```
+
+**설정 적용 우선순위** (위가 이김)
+
+| 순위 | 위치 | 시기 |
+|---|---|---|
+| 1 | 작업 생성 시 1회성 덮어쓰기 ("이번만 reviewer를 claude로") | MVP 이후 |
+| 2 | 프로젝트 저장소의 `.crew/agents/*.md` | 필요해지면 |
+| 3 | 워크스페이스 DB (`agents`) | **MVP** |
+| 4 | 오피스 템플릿 기본값 (코드에 내장) | **MVP** |
+
+**파일 형식 (내보내기 · 가져오기 · 프로젝트 덮어쓰기 공통)**
+프로토타입의 `agents/*.md` 형식을 그대로 쓴다. 오피스 하나 = 폴더 하나.
+
+```markdown
+---
+cli: codex
+model: gpt-6
+role: 리뷰
+skills: review-checklist
+---
+너는 깐깐한 코드 리뷰어다. ...
+```
+
+### 4.5 디렉터리 구조
+
+```
+local-project/
+├── Cargo.toml                # workspace
+├── LICENSE-AGPL · LICENSE-MIT
+├── README.md · CONTRIBUTING.md · SECURITY.md
+├── docker-compose.yml        # server + postgres
+├── Dockerfile
+├── .github/workflows/        # CI · 릴리스
+├── crates/
+│   ├── crew/                 # 바이너리: `crew server` | `crew runner`
+│   ├── core/       (MIT)     # 서버·러너 공용
+│   │   ├── agent.rs          # 페르소나 · 스킬 → 프롬프트 조립
+│   │   ├── plan.rs           # 팀장 출력 파싱
+│   │   └── protocol.rs       # 서버↔러너 메시지 타입 (serde)
+│   ├── runner/     (MIT)
+│   │   ├── conn.rs           # WS 연결 · 재연결
+│   │   ├── exec.rs           # CLI 실행 · 타임아웃 · stdin 프롬프트
+│   │   ├── worktree.rs
+│   │   └── scan.rs           # CLI 버전 · 설치된 스킬 탐색
+│   └── server/     (AGPL)
+│       ├── migrations/       # sqlx 마이그레이션
+│       ├── api/              # REST 핸들러 (tasks, agents, runners, ...)
+│       ├── auth.rs           # 로컬 로그인 · OAuth(선택)
+│       ├── hub.rs            # 러너 WS · 브라우저 SSE
+│       ├── orchestrator.rs   # 상태 머신 · 큐
+│       ├── billing.rs        # 기본 꺼짐 (feature flag)
+│       └── db.rs
+└── web/            (AGPL)    # React + Vite + TS
+    └── src/pages/
+        ├── Office.tsx        # 팀 현황 · 현재 작업
+        ├── Board.tsx         # 작업 보드 (칸반)
+        ├── TaskDetail.tsx    # 실시간 타임라인 · diff
+        ├── Inbox.tsx
+        ├── Projects.tsx
+        ├── Team.tsx          # 에이전트 · 스킬 배정
+        └── Settings.tsx      # 러너 · CLI · 결제
+```
+
+### 4.6 기술 스택
+
+| 영역 | 선택 | 이유 |
+|---|---|---|
+| 서버 | axum + tokio | SSE · WebSocket 내장 |
+| DB | Postgres + sqlx | 멀티 테넌트, 큐(SKIP LOCKED)까지 한 곳에서 처리 → Redis 불필요 |
+| 인증 | 로컬 계정(argon2) + 쿠키 세션, GitHub OAuth는 선택 | 셀프호스팅은 외부 의존 없이 동작해야 함 |
+| 결제 | Stripe (호스팅 버전에서만, 기본 꺼짐) | 사업화를 결정하면 켬 |
+| 정적 파일 | rust-embed | 바이너리 하나에 웹까지 포함 |
+| 프론트 | React + Vite + TS, React Router, TanStack Query | 요청사항 + 서버 상태 캐싱 |
+| 러너 배포 | GitHub Releases + 설치 스크립트 / Homebrew | 단일 바이너리 |
+| 서버 배포 | Docker 이미지 1개 + Postgres (`docker compose`) | 셀프호스팅 = 우리 배포 방식과 동일 |
+| CI | GitHub Actions (fmt · clippy · test · web build) | 외부 기여 PR 검증 |
+
+### 4.7 서버 ↔ 러너 프로토콜 (WS, JSON)
+
+| 방향 | 메시지 |
+|---|---|
+| R→S | `hello {runner_token, version, clis[], skills[]}` |
+| S→R | `dispatch {run_id, project_path, agents[], task}` |
+| R→S | `event {run_id, kind: plan · step_start · step_done · error · done, data}` |
+| S→R | `apply {run_id, mode: merge · pr}` / `cancel {run_id}` |
+| 양방향 | `ping` / `pong` (30초) |
+
+---
+
+## 5. 사업화 (미정 — 반응을 보고 판단)
+
+지금은 **만들 수 있는 데까지 만들어 공개하는 것**이 목표다. 사업화는 아래 신호가 보이면 검토한다.
+
+| 판단 신호 | 기준 예시 |
+|---|---|
+| 관심 | GitHub 스타 · 포크 증가 추세 |
+| 실사용 | 셀프호스팅 이슈 · 디스커션이 꾸준히 올라옴 |
+| 수요 | "설치 없이 쓰고 싶다", "팀으로 쓰고 싶다" 요청 반복 |
+
+### 가능한 모델 (참고)
+- **호스팅 클라우드**: 서버를 대신 운영, 러너만 설치 (Supabase · PostHog · Cal.com 방식)
+- **팀 기능**: SSO, 감사 로그 보관, 권한 관리
+- **후원**: GitHub Sponsors
+
+AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케스트레이션 · 운영 대행 · 협업 기능**에만 한다.
+설계는 처음부터 멀티 테넌트(`workspace_id`)로 해 두어, 호스팅을 결정해도 구조를 바꾸지 않게 한다.
+
+---
+
+## 6. 개발 단계
+
+### Step 0. CLI 프로토타입 ✅
+- 팀장 분배 → claude · agy · codex 순차 실행, 단일 파일
+- 결과: 3개 CLI 모두 한 번의 실행에서 호출 확인 (약 3분 20초)
+
+### Step 1. 코드 구조 재편 + 러너 단독 실행 ✅
+- Cargo workspace: `crates/core`(MIT) · `crates/runner`(MIT) · `crates/crew`(바이너리), `LICENSE-MIT`
+- `crew runner --local "작업"` / `crew runner --scan`
+- GitHub Actions CI (fmt · clippy · test + gitleaks 시크릿 검사), `.gitignore`
+- 러너 실행기: `tokio::process`, 타임아웃 시 프로세스 종료 (기본 300초, 에이전트 `timeout:`으로 변경), 에이전트 `model:` 지원
+- 이벤트 콜백(`Plan` · `StepStart` · `StepDone`) — Step 3에서 그대로 WS로 전송
+- 스캐너: 설치된 CLI · 버전 + 스킬 폴더(`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.gemini/antigravity-cli/builtin/skills`)의 `SKILL.md`
+- **결과**: 단위 테스트 6개 통과, 실제 실행 확인 (claude 팀장 → claude coder → codex reviewer, 38초)
+- **계획과 달라진 점**
+  - 프롬프트는 stdin이 아니라 인자로 전달 — `agy`가 stdin을 읽지 않음. 인자 한계(macOS ~1MB)에 닿으면 claude · codex만 stdin으로 전환
+  - `server` crate와 `crew server`, `LICENSE-AGPL`은 Step 2에서 서버 코드와 함께 추가 (빈 껍데기를 미리 만들지 않음)
+
+### Step 2. 서버 골격 + 인증 + 워크스페이스
+- axum + Postgres + sqlx 마이그레이션, `docker-compose.yml`
+- 첫 실행 시 관리자 계정 생성 (로컬 로그인), GitHub OAuth는 환경변수로 켜는 선택 기능
+- 모든 쿼리에 `workspace_id` 조건 강제 (테넌트 격리)
+- **완료 기준**: `docker compose up` → 관리자 계정 생성 → 빈 대시보드
+
+### Step 3. 러너 페어링 + 원격 실행
+- 웹에서 페어링 코드 발급 → `crew runner login <코드>` → 러너 토큰 저장
+- WS 연결 · 재연결, hello에 CLI · 스킬 정보 보고
+- Task 생성 → 큐 → 러너로 dispatch → 이벤트 중계 → DB 저장
+- dispatch 전 러너 능력과 에이전트 설정 대조, 실행 시 `steps.agent_snapshot` 저장
+- **완료 기준**: 웹에서 작업을 넣으면 내 PC의 CLI들이 돌고, 브라우저에 실시간 표시
+
+### Step 4. 웹 MVP
+- 작업 상세: 계획 · 단계별 카드 (에이전트 · CLI · 사용 스킬 · 결과 · 소요시간)
+- 팀 화면: 에이전트 추가/편집 (CLI · 모델 · 페르소나 · 스킬 배정). 러너에 없는 CLI · 모델은 선택 시 경고
+- 작업 상세의 각 단계 카드에 **실행 당시 설정**(스냅샷) 표시
+- 설정: 러너 상태 · CLI 버전
+- **완료 기준**: 처음 보는 사람이 README만 보고 서버 실행 → 러너 연결 → 첫 작업 완료까지 혼자 할 수 있음
+
+### Step 5. 프로젝트 + 실제 코드 반영
+- 프로젝트 등록 (러너가 접근할 로컬 폴더, 허용 목록 방식)
+- 작업마다 `git worktree`로 격리 → 에이전트가 실제 파일 수정
+- 결과 diff를 웹에서 보기 → 승인 시 merge 또는 GitHub PR 생성
+- **완료 기준**: "기능 추가" 작업이 승인 후 브랜치에 반영됨
+
+### Step 5.5. 오픈 소스 공개 🚀
+- 이름 중복 확인 (GitHub · crates.io · 도메인), 커밋 이력 전체 시크릿 스캔
+- README (데모 GIF, 설치 한 줄, 구조도), CONTRIBUTING, SECURITY(취약점 제보 경로), 이슈 · PR 템플릿
+- 러너 바이너리 릴리스 (GitHub Releases: macOS · Linux · Windows), Docker 이미지 공개
+- 각 AI CLI 약관 관련 안내문 ("본인 계정 · 본인 PC에서 실행")
+- **완료 기준**: 공개 저장소 + 설치 문서대로 동작하는 릴리스 v0.1.0
+
+### Step 6. 작업 보드 + 수신함
+- 칸반: 접수 / 실행 중 / 확인 대기 / 완료
+- 수신함: 변경 승인, 에이전트 질문, 실패 알림
+- 리뷰 루프: 리뷰어가 반려하면 개발 에이전트로 되돌림 (최대 N회)
+- **완료 기준**: 여러 작업을 동시에 걸어 두고 수신함에서만 처리 가능
+
+### Step 7. 스킬 라이브러리
+- 러너가 스캔한 로컬 스킬 목록 (배정 가능 / 조회 전용 구분)
+- 에이전트에 스킬 배정 → 실행 시 해당 CLI에 전달
+- GitHub 저장소에서 스킬 검색 · 설치 (러너가 설치 수행)
+- **완료 기준**: 웹에서 고른 스킬이 실제 실행 프롬프트에 반영됨
+
+### Step 8. 오피스 템플릿
+- 개발 / 문서 / 리서치 오피스 프리셋 (에이전트 구성 + 기본 흐름)
+- 오피스 복제 · 커스터마이즈
+- 에이전트 수정 이력(`agent_versions`) 보기 · 되돌리기
+- 오피스를 `.md` 폴더로 내보내기 / 가져오기 (팀 구성 공유)
+- 작업 생성 시 1회성 덮어쓰기 ("이번만 reviewer를 claude로")
+- **완료 기준**: 신규 가입자가 템플릿을 골라 1분 안에 첫 작업 시작
+
+### Step 9. 팀 기능
+- 팀 워크스페이스: 멤버 초대 · 역할
+- 감사 로그, 계정 · 데이터 삭제
+- **완료 기준**: 셀프호스팅 서버 하나를 여러 명이 각자 러너로 함께 사용
+
+### Step 10. 오피스 뷰 + 다듬기
+- 자체 제작 일러스트로 에이전트 상태 시각화 (작업 중 · 대기)
+- 온보딩, 빈 화면 안내, 에러 메시지 정리
+- **완료 기준**: 첫 화면만 보고 팀이 무엇을 하는지 알 수 있음
+
+### Step 11. v1.0
+- 러너 자동 업데이트, 문서 사이트, 마이그레이션 · 업그레이드 가이드
+- **완료 기준**: 안정 버전 v1.0 릴리스
+
+### (선택) Step 12. 호스팅 클라우드
+5장의 신호가 보일 때만 진행한다.
+- Stripe 구독 · 한도 · 사용량 집계 (billing feature 켜기)
+- 운영 모니터링 (로그 · 에러 추적 · 업타임), 이용약관 · 개인정보처리방침
+- 호스팅 버전에 대한 각 AI 서비스 약관 재검토
+
+> **MVP = Step 1~5, 공개 = Step 5.5.** 이후 순서는 이슈 · 사용자 피드백을 보고 조정한다.
+
+---
+
+## 7. 보안
+
+| 위협 | 대응 |
+|---|---|
+| 서버 침해 시 사용자 PC에서 임의 명령 실행 | 러너는 등록된 프로젝트 폴더 안에서만 실행, 작업 실행 전 로컬 확인 옵션, 메시지 서명 |
+| 러너 토큰 유출 | 토큰은 해시로만 저장, 웹에서 즉시 폐기 가능, 러너별 권한 |
+| 워크스페이스 간 데이터 노출 | 모든 쿼리에 `workspace_id` 강제, 통합 테스트로 검증 |
+| 에이전트가 프로젝트 밖 파일 수정 | worktree 격리 + CLI 샌드박스 모드 사용 |
+| 결과 텍스트에 비밀값 포함 | 업로드 전 러너에서 `.env` · 키 패턴 마스킹 |
+
+---
+
+## 8. 리스크
+
+| 리스크 | 대응 |
+|---|---|
+| **각 AI 서비스 약관** (구독 CLI를 제3자 서비스로 자동화) | 셀프호스팅은 본인 서버 · 본인 PC · 본인 로그인. 호스팅 클라우드를 할 경우에만 별도 재검토, 필요 시 BYOK 경로 제공 |
+| 혼자 개발하다 지침 | 단계마다 동작하는 결과물로 끊기, 공개 후 기여자 유입 (good first issue 라벨) |
+| 외부 PR로 러너에 악성 코드 유입 | 러너 · 프로토콜 변경은 메인테이너 2차 검토, 릴리스 바이너리는 CI에서만 빌드 · 서명 |
+| 시크릿이 커밋 이력에 남음 | 공개 전 전체 이력 스캔 (gitleaks), 발견 시 키 폐기 후 이력 정리 |
+| CLI 출력 형식 · 옵션 변경 | CLI별 어댑터를 러너에 격리, 러너 자동 업데이트 |
+| CLI 응답 지연 (수십 초~수 분) | 실시간 이벤트, 단계별 타임아웃, 작업 동시 실행 |
+| 사용자 구독 한도 소진 | 단계별 소요시간 · 횟수 표시, 작업당 최대 단계 수 |
+| 설정을 바꾼 뒤 과거 결과를 재현 · 비교할 수 없음 | 실행 시 스냅샷 저장, 버전 이력 |
+| 팀장이 계획 형식을 안 지킴 | JSON 스키마 강제 (`agy --json-schema`, `claude --output-format json`), 실패 시 1회 재요청 |
+| 러너 설치가 진입장벽 | 설치 한 줄 + 페어링 코드, 설치 전 데모 오피스 체험 |

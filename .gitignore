@@ -1,0 +1,6 @@
+/target
+reference/
+.env
+.env.*
+*.pem
+*.key
