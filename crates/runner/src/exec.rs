@@ -1,9 +1,18 @@
-use std::{process::Stdio, time::Duration};
+use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
 /// Run a program, return trimmed stdout. The child is killed if `limit` passes.
-pub async fn run(program: &str, args: &[String], limit: Duration) -> Result<String, String> {
-    let out = Command::new(program)
+pub async fn run(
+    program: &str,
+    args: &[String],
+    limit: Duration,
+    cwd: Option<&Path>,
+) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    let out = cmd
         .args(args)
         .stdin(Stdio::null())
         .kill_on_drop(true)
@@ -31,15 +40,15 @@ mod tests {
     #[tokio::test]
     async fn output_error_and_timeout() {
         let s = Duration::from_secs(5);
-        assert_eq!(run("sh", &sh("echo ' hi '"), s).await.unwrap(), "hi");
-        assert!(run("sh", &sh("echo boom >&2; exit 3"), s)
+        assert_eq!(run("sh", &sh("echo ' hi '"), s, None).await.unwrap(), "hi");
+        assert!(run("sh", &sh("echo boom >&2; exit 3"), s, None)
             .await
             .unwrap_err()
             .contains("boom"));
-        assert!(run("no-such-cli-xyz", &[], s).await.is_err());
+        assert!(run("no-such-cli-xyz", &[], s, None).await.is_err());
 
         let t = std::time::Instant::now();
-        let err = run("sh", &sh("sleep 5"), Duration::from_millis(200))
+        let err = run("sh", &sh("sleep 5"), Duration::from_millis(200), None)
             .await
             .unwrap_err();
         assert!(err.contains("timed out") && t.elapsed() < Duration::from_secs(2));

@@ -35,10 +35,11 @@ export type Runner = {
   name: string
   online: boolean
   last_seen: number | null
-  info: { clis?: { name: string; version: string }[]; skills?: unknown[]; version?: string }
+  info: { clis?: { name: string; version: string }[]; skills?: unknown[]; version?: string; projects?: { name: string; path: string; branch: string }[] }
 }
-export type Status = 'queued' | 'running' | 'done' | 'failed'
-export type TaskRow = { id: string; body: string; status: Status; created_at: number }
+export type Status = 'queued' | 'running' | 'done' | 'failed' | 'review' | 'applying' | 'applied' | 'rejected'
+export type TaskRow = { id: string; body: string; status: Status; project: string | null; created_at: number }
+export type Project = { runner_id: string; runner: string; online: boolean; name: string; path: string; branch: string }
 export type Step = {
   idx: number
   agent_name: string
@@ -57,6 +58,12 @@ export type TaskDetail = {
   notice: string | null
   error: string | null
   runner: string | null
+  project: string | null
+  branch: string | null
+  base_branch: string | null
+  diff_stat: string | null
+  diff: string | null
+  result: string | null
   created_at: number
   started_at: number | null
   finished_at: number | null

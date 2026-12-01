@@ -2,18 +2,35 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from './api'
 
 // ponytail: polling; switch to SSE when CLIs stream partial output.
-export function usePoll<T>(path: string | null, ms: number): [T | undefined, () => void] {
+/** Fetches `path`, then again every `ms` (0 = once). `ms` may depend on the data just
+ *  fetched, so polling stops and restarts on what the server says, never on stale state.
+ *  Pass a stable `ms` (a number or a module-level function). */
+export function usePoll<T>(path: string | null, ms: number | ((data: T | undefined) => number)): [T | undefined, () => void] {
   const [data, setData] = useState<T>()
-  const load = useCallback(() => {
-    if (path) api<T>('GET', path).then(setData).catch(() => {})
-  }, [path])
+  const [tick, setTick] = useState(0)
   useEffect(() => {
-    load()
-    if (!ms) return
-    const t = setInterval(load, ms)
-    return () => clearInterval(t)
-  }, [load, ms])
-  return [data, load]
+    if (!path) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const run = async () => {
+      let d: T | undefined
+      try {
+        d = await api<T>('GET', path)
+        if (!stopped) setData(d)
+      } catch {
+        // keep the last data; try again on the next tick
+      }
+      const wait = typeof ms === 'function' ? ms(d) : ms
+      if (!stopped && wait) timer = setTimeout(run, wait)
+    }
+    run()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [path, ms, tick])
+  const reload = useCallback(() => setTick((t) => t + 1), [])
+  return [data, reload]
 }
 
 // ponytail: pushState router for 3 screens; react-router once routes nest.

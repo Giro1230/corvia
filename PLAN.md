@@ -404,6 +404,18 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
 - 작업마다 `git worktree`로 격리 → 에이전트가 실제 파일 수정
 - 결과 diff를 웹에서 보기 → 승인 시 merge 또는 GitHub PR 생성
 - **완료 기준**: "기능 추가" 작업이 승인 후 브랜치에 반영됨
+- ✅ **완료**
+  - 프로젝트 허용 목록은 **러너에만**: `crew runner project add <폴더> [이름]` (git 저장소만), `list`, `remove`. 러너가 `hello`로 이름 · 경로 · 현재 브랜치 보고. 서버는 이름만 보내고 경로는 러너가 자기 설정에서 찾음
+  - 프로젝트 작업은 그 프로젝트를 가진 러너에만 배정(꺼져 있으면 대기). 러너에 프로젝트가 없으면 즉시 실패
+  - 작업마다 `~/.local/share/crew/worktrees/<run>`에 worktree + `crew/<id>` 브랜치. CLI에 파일 수정 권한(claude `--permission-mode=acceptEdits`, codex `--sandbox=workspace-write`, agy `--mode=accept-edits`)은 이때만 부여
+  - 끝나면 Crew 이름으로 커밋 → diff(최대 300KB) · stat을 `Changes`로 보고 → 상태 `review`. 변경이 없으면 브랜치 삭제 후 `done`, 실패하면 worktree · 브랜치 정리
+  - 웹: 작업 입력 시 프로젝트 선택, 변경 사항(stat · 색칠된 diff), **반영**(원래 브랜치에 `merge --no-ff`) / **버리기**(브랜치 삭제). 상태 `review → applying → applied | rejected`
+  - 반영은 사용자 저장소가 원래 브랜치이고 커밋 안 된 변경이 없을 때만. 실패 · 충돌 시 `merge --abort` 후 이유와 함께 `review`로 복귀. 러너가 끊기면 `applying`도 `review`로 복귀
+  - **보안 수정**: 페르소나 · 모델이 CLI 옵션으로 해석되지 않게 프롬프트는 `--` 뒤에, 모델은 `--model=값`으로 전달 (자동 보안 리뷰 지적)
+  - 결과: 단위 · 통합 테스트 17개(실제 git 저장소로 worktree → 커밋 → 더러운 저장소 반영 거부 → merge → discard, 서버 프로젝트 흐름) 통과.
+    실제 실행: 테스트 저장소에 "subtract 추가" → claude가 수정 → codex 리뷰 LGTM → 웹에서 반영 → `main`에 merge 확인. 다른 작업은 버리기 → 브랜치 삭제 확인
+  - 실행하며 고친 것: worktree를 `.git/` 안에 두면 Claude Code가 민감 경로라며 수정을 거부 → 저장소 밖으로 이동. 반영 클릭 뒤 화면이 "반영 중"에서 멈추던 폴링 버그 → 폴링 간격을 방금 받은 데이터로 결정
+  - 미룬 것: GitHub PR 생성(push가 외부 공개 동작이라 별도로), 연결이 끊겨 중단된 run의 worktree 자동 정리(`ponytail:` 표시)
 
 ### Step 5.5. 오픈 소스 공개 🚀
 - 이름 중복 확인 (GitHub · crates.io · 도메인), 커밋 이력 전체 시크릿 스캔

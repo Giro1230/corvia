@@ -1,15 +1,15 @@
 //! `crew runner login` and `crew runner`: pair with a Crew server, then run what it dispatches.
-use crate::{run, scan};
+use crate::{git, run, scan};
 use crew_core::{
     agent::{frontmatter, Agent},
-    protocol::{CliInfo, RunEvent, RunnerMsg, ServerMsg, SkillInfo},
+    protocol::{ApplyAction, CliInfo, ProjectInfo, RunEvent, RunnerMsg, ServerMsg, SkillInfo},
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
@@ -18,10 +18,13 @@ use tokio_tungstenite::{
     tungstenite::{client::IntoClientRequest, http::HeaderValue, Error as WsError, Message},
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct Config {
     pub server: String,
     pub token: String,
+    /// Allowlist: project name -> local repo. Only these folders are ever touched.
+    #[serde(default)]
+    pub projects: BTreeMap<String, PathBuf>,
 }
 
 fn home() -> PathBuf {
@@ -48,7 +51,7 @@ fn save_config(c: &Config) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn load_config() -> Result<Config, String> {
+pub fn load_config() -> Result<Config, String> {
     let path = config_path();
     let text = fs::read_to_string(&path).map_err(|_| {
         format!(
@@ -120,15 +123,62 @@ pub async fn login(server: &str, code: &str) -> Result<PathBuf, String> {
     while let Some(msg) = ws.next().await {
         if let Message::Text(t) = msg.map_err(|e| e.to_string())? {
             if let Ok(ServerMsg::Paired { token }) = serde_json::from_str(&t) {
+                let projects = load_config().map(|c| c.projects).unwrap_or_default();
                 save_config(&Config {
                     server: server.trim_end_matches('/').to_string(),
                     token,
+                    projects,
                 })?;
                 return Ok(config_path());
             }
         }
     }
     Err("server closed the connection without pairing".into())
+}
+
+fn slug(s: &str) -> String {
+    let s: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    s.trim_matches('-').chars().take(32).collect()
+}
+
+/// `crew runner project add <path> [name]`. Returns the name used.
+pub async fn add_project(path: &Path, name: Option<&str>) -> Result<String, String> {
+    let root = git::repo_root(path).await?;
+    let name = slug(
+        name.unwrap_or(
+            &root
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        ),
+    );
+    if name.is_empty() {
+        return Err(
+            "project name is empty; pass one: crew runner project add <path> <name>".into(),
+        );
+    }
+    let mut cfg = load_config()?;
+    cfg.projects.insert(name.clone(), root);
+    save_config(&cfg)?;
+    Ok(name)
+}
+
+pub fn remove_project(name: &str) -> Result<(), String> {
+    let mut cfg = load_config()?;
+    cfg.projects
+        .remove(name)
+        .ok_or(format!("no project named {name}"))?;
+    save_config(&cfg)
 }
 
 /// Connects and serves forever, reconnecting with backoff (2s → 30s).
@@ -172,8 +222,51 @@ fn log_event(run_id: &str, e: &RunEvent) {
             println!("  [{run_id}] step done ({} chars)", output.len())
         }
         RunEvent::Failed { error } => println!("  [{run_id}] failed: {error}"),
+        RunEvent::Changes { branch, stat, .. } => {
+            println!(
+                "  [{run_id}] changes on {branch}: {}",
+                stat.lines().last().unwrap_or("")
+            )
+        }
         RunEvent::Done => println!("  [{run_id}] done"),
     }
+}
+
+/// One dispatched run. With a project, agents work in a fresh worktree and the
+/// result is committed on `crew/<id>` and reported as `Changes` for review.
+async fn execute(
+    run_id: &str,
+    task: &str,
+    agents: Vec<Agent>,
+    project: Option<&str>,
+    projects: &BTreeMap<String, PathBuf>,
+    skills: &HashMap<String, PathBuf>,
+    send: &impl Fn(RunEvent),
+) -> Result<(), String> {
+    let agents: BTreeMap<String, Agent> = agents.into_iter().map(|a| (a.name.clone(), a)).collect();
+    let skill = |n: &str| installed_skill(skills, n);
+    let Some(name) = project else {
+        return run::orchestrate(&agents, task, None, skill, send).await;
+    };
+    let repo = projects
+        .get(name)
+        .ok_or(format!("project `{name}` is not registered on this runner"))?;
+    let wt = git::prepare(repo, run_id).await?;
+    if let Err(e) = run::orchestrate(&agents, task, Some(&wt.dir), skill, send).await {
+        git::abandon(repo, &wt).await;
+        return Err(e);
+    }
+    let title: String = task.lines().next().unwrap_or("").chars().take(72).collect();
+    if let Some(c) = git::finish(repo, &wt, &format!("crew: {title}\n\nrun {run_id}")).await? {
+        send(RunEvent::Changes {
+            branch: c.branch,
+            base_branch: c.base_branch,
+            base_commit: c.base_commit,
+            stat: c.stat,
+            diff: c.diff,
+        });
+    }
+    Ok(())
 }
 
 async fn session(cfg: &Config) -> Result<(), (bool, String)> {
@@ -188,7 +281,30 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
         cfg.server,
         clis.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(", ")
     );
+    let mut projects = vec![];
+    for (name, path) in &cfg.projects {
+        let branch = crate::exec::run(
+            "git",
+            &[
+                "-C".into(),
+                path.display().to_string(),
+                "rev-parse".into(),
+                "--abbrev-ref".into(),
+                "HEAD".into(),
+            ],
+            Duration::from_secs(10),
+            None,
+        )
+        .await
+        .unwrap_or_default();
+        projects.push(ProjectInfo {
+            name: name.clone(),
+            path: path.display().to_string(),
+            branch,
+        });
+    }
     let hello = RunnerMsg::Hello {
+        projects,
         version: env!("CARGO_PKG_VERSION").into(),
         clis: clis
             .iter()
@@ -212,27 +328,79 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
     let skill_paths: HashMap<String, PathBuf> =
         skills.into_iter().map(|s| (s.name, s.path)).collect();
 
-    // Runs execute one at a time on a worker; dropping it (disconnect) kills the running CLI.
+    // Jobs (runs and applies) execute one at a time; dropping the worker (disconnect) kills the running CLI.
+    // ponytail: a run cut off by a disconnect leaves its worktree under ~/.local/share/crew/worktrees.
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<RunnerMsg>();
-    let (job_tx, mut job_rx) = mpsc::unbounded_channel::<(String, String, Vec<Agent>)>();
+    let (job_tx, mut job_rx) = mpsc::unbounded_channel::<ServerMsg>();
+    let projects = cfg.projects.clone();
     let worker = tokio::spawn(async move {
-        while let Some((run_id, task, agents)) = job_rx.recv().await {
-            println!("▶ run {run_id}");
-            let agents: BTreeMap<String, Agent> =
-                agents.into_iter().map(|a| (a.name.clone(), a)).collect();
-            let send = |event: RunEvent| {
-                log_event(&run_id, &event);
-                let _ = out_tx.send(RunnerMsg::Event {
-                    run_id: run_id.clone(),
-                    event,
-                });
-            };
-            let skill = |n: &str| installed_skill(&skill_paths, n);
-            let result = run::orchestrate(&agents, &task, skill, send).await;
-            send(match result {
-                Ok(()) => RunEvent::Done,
-                Err(error) => RunEvent::Failed { error },
-            });
+        while let Some(job) = job_rx.recv().await {
+            match job {
+                ServerMsg::Dispatch {
+                    run_id,
+                    task,
+                    agents,
+                    project,
+                } => {
+                    println!(
+                        "▶ run {run_id}{}",
+                        project
+                            .as_deref()
+                            .map(|p| format!(" in {p}"))
+                            .unwrap_or_default()
+                    );
+                    let send = |event: RunEvent| {
+                        log_event(&run_id, &event);
+                        let _ = out_tx.send(RunnerMsg::Event {
+                            run_id: run_id.clone(),
+                            event,
+                        });
+                    };
+                    let result = execute(
+                        &run_id,
+                        &task,
+                        agents,
+                        project.as_deref(),
+                        &projects,
+                        &skill_paths,
+                        &send,
+                    )
+                    .await;
+                    send(match result {
+                        Ok(()) => RunEvent::Done,
+                        Err(error) => RunEvent::Failed { error },
+                    });
+                }
+                ServerMsg::Apply {
+                    run_id,
+                    action,
+                    project,
+                    branch,
+                    base_branch,
+                } => {
+                    let result = match projects.get(&project) {
+                        None => Err(format!(
+                            "project `{project}` is not registered on this runner"
+                        )),
+                        Some(repo) => match action {
+                            ApplyAction::Merge => git::merge(repo, &branch, &base_branch).await,
+                            ApplyAction::Discard => git::discard(repo, &branch).await,
+                        },
+                    };
+                    let (ok, message) = match result {
+                        Ok(m) => (true, m),
+                        Err(e) => (false, e),
+                    };
+                    println!("  [{run_id}] {action:?}: {message}");
+                    let _ = out_tx.send(RunnerMsg::ApplyResult {
+                        run_id,
+                        action,
+                        ok,
+                        message,
+                    });
+                }
+                ServerMsg::Paired { .. } => {}
+            }
         }
     });
 
@@ -247,8 +415,8 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                 None | Some(Ok(Message::Close(_))) => break Ok(()),
                 Some(Err(e)) => break Err(retry(e)),
                 Some(Ok(Message::Text(t))) => {
-                    if let Ok(ServerMsg::Dispatch { run_id, task, agents }) = serde_json::from_str(&t) {
-                        let _ = job_tx.send((run_id, task, agents));
+                    if let Ok(job) = serde_json::from_str::<ServerMsg>(&t) {
+                        let _ = job_tx.send(job);
                     }
                 }
                 Some(Ok(_)) => {} // pings are answered by tungstenite

@@ -41,6 +41,11 @@ export function Settings({ base }: { base: string }) {
         )}
 
         {runners?.length === 0 && !code && <p className="note">아직 연결된 러너가 없습니다.</p>}
+        <details>
+          <summary>에이전트가 코드를 고칠 프로젝트 등록하기</summary>
+          <p className="small">러너 PC에서 git 저장소를 등록하고 러너를 다시 켭니다. 등록한 폴더만 수정할 수 있고, 작업마다 별도 브랜치(<code>crew/…</code>)에서 고친 뒤 확인을 받아 반영합니다.</p>
+          <pre>{`crew runner project add ~/code/my-app\ncrew runner`}</pre>
+        </details>
         <ul className="plain runners">
           {runners?.map((r) => (
             <li key={r.id} className="step">
@@ -62,6 +67,14 @@ export function Settings({ base }: { base: string }) {
                   <tr>
                     <td>스킬</td>
                     <td className="muted">{r.info.skills?.length ?? 0}개</td>
+                  </tr>
+                  <tr>
+                    <td>프로젝트</td>
+                    <td className="muted">
+                      {r.info.projects?.length
+                        ? r.info.projects.map((p) => `${p.name} (${p.path}, ${p.branch})`).join(' · ')
+                        : '없음'}
+                    </td>
                   </tr>
                   {r.info.version && (
                     <tr>

@@ -5,11 +5,13 @@ use crew_core::{
     plan::parse_plan,
     protocol::RunEvent,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
+/// `cwd`: the project worktree agents may edit, or None for a text-only run.
 pub async fn orchestrate(
     agents: &BTreeMap<String, Agent>,
     task: &str,
+    cwd: Option<&Path>,
     skill_doc: impl Fn(&str) -> Result<String, String>,
     mut on: impl FnMut(RunEvent),
 ) -> Result<(), String> {
@@ -22,6 +24,7 @@ pub async fn orchestrate(
     let plan_text = cli::ask(
         orch,
         &plan_prompt(&system_prompt(orch, &skill_doc)?, &team, task),
+        cwd,
     )
     .await?;
     on(RunEvent::Plan {
@@ -46,6 +49,7 @@ pub async fn orchestrate(
         prev = cli::ask(
             a,
             &step_prompt(&system_prompt(a, &skill_doc)?, task, &prev, &instruction),
+            cwd,
         )
         .await?;
         on(RunEvent::StepDone {

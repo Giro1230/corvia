@@ -20,6 +20,19 @@ async fn main() {
                 path.display()
             )
         }),
+        ["runner", "project", "add", path, rest @ ..] if rest.len() <= 1 => {
+            remote::add_project(Path::new(path), rest.first().copied())
+                .await
+                .map(|name| println!("project `{name}` added. restart `crew runner` to report it"))
+        }
+        ["runner", "project", "list"] => remote::load_config().map(|c| {
+            for (name, path) in c.projects {
+                println!("{name}\t{}", path.display());
+            }
+        }),
+        ["runner", "project", "remove", name] => {
+            remote::remove_project(name).map(|()| println!("removed"))
+        }
         ["runner", "--scan"] => {
             print_scan().await;
             Ok(())
@@ -45,7 +58,7 @@ fn print_event(e: RunEvent) {
             agent, instruction, ..
         } => println!("=== {agent} ===\n> {instruction}\n"),
         RunEvent::StepDone { output, .. } => println!("{output}\n"),
-        RunEvent::Failed { .. } | RunEvent::Done => {}
+        RunEvent::Failed { .. } | RunEvent::Changes { .. } | RunEvent::Done => {}
     }
 }
 

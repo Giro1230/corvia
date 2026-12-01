@@ -1,9 +1,20 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Agent, type Runner, type Status, type TaskDetail, type TaskRow } from './api'
+import { api, type Agent, type Project, type Runner, type Status, type TaskDetail, type TaskRow } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
 
-const STATUS: Record<Status, string> = { queued: '대기', running: '실행 중', done: '완료', failed: '실패' }
+const STATUS: Record<Status, string> = {
+  queued: '대기',
+  running: '실행 중',
+  done: '완료',
+  failed: '실패',
+  review: '확인 대기',
+  applying: '반영 중',
+  applied: '반영 완료',
+  rejected: '버림',
+}
+const SETTLED: Status[] = ['done', 'failed', 'review', 'applied', 'rejected'] // nothing changes without the user
+const detailInterval = (t?: TaskDetail) => (t && SETTLED.includes(t.status) ? 0 : 1500)
 
 export function Badge({ status }: { status: Status }) {
   return <span className={`badge ${status}`}>{STATUS[status]}</span>
@@ -55,7 +66,10 @@ export function Tasks({ base, taskId }: { base: string; taskId?: string }) {
             {tasks?.map((t) => (
               <li key={t.id}>
                 <Link to={`/tasks/${t.id}`} className={`row ${t.id === taskId ? 'active' : ''}`}>
-                  <span className="grow">{firstLine(t.body)}</span>
+                  <span className="grow">
+                    {t.project && <span className="muted small">{t.project} · </span>}
+                    {firstLine(t.body)}
+                  </span>
                   <Badge status={t.status} />
                 </Link>
               </li>
@@ -80,11 +94,15 @@ export function Tasks({ base, taskId }: { base: string; taskId?: string }) {
 function Composer({ base, onCreated }: { base: string; onCreated: (id: string) => void }) {
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
+  const [projects] = usePoll<Project[]>(`${base}/projects`, 10000)
+  const [projectKey, setProjectKey] = useState('') // "runner_id/name", '' = no project
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError('')
+    const [runner_id, name] = projectKey.split('/')
+    const project = projectKey ? { runner_id, name } : undefined
     try {
-      const { id } = await api<{ id: string }>('POST', `${base}/tasks`, { body })
+      const { id } = await api<{ id: string }>('POST', `${base}/tasks`, { body, project })
       setBody('')
       onCreated(id)
     } catch (err) {
@@ -104,6 +122,18 @@ function Composer({ base, onCreated }: { base: string; onCreated: (id: string) =
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
         }}
       />
+      <label className="small">
+        <span className="sr-only">프로젝트</span>
+        <select value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+          <option value="">프로젝트 없음 (답변만)</option>
+          {projects?.map((p) => (
+            <option key={`${p.runner_id}/${p.name}`} value={`${p.runner_id}/${p.name}`}>
+              {p.name} · {p.runner}{p.online ? '' : ' (꺼짐)'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {projectKey && <p className="muted small">에이전트가 별도 브랜치에서 코드를 고치고, 반영 전에 확인을 받습니다.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={!body.trim()}>맡기기 (⌘↵)</button>
     </form>
@@ -111,10 +141,20 @@ function Composer({ base, onCreated }: { base: string; onCreated: (id: string) =
 }
 
 function Detail({ path }: { path: string }) {
-  const [finished, setFinished] = useState(false)
-  const [task] = usePoll<TaskDetail>(path, finished ? 0 : 1500)
+  const [task, reload] = usePoll<TaskDetail>(path, detailInterval)
+  const [applyError, setApplyError] = useState('')
   if (!task) return null
-  if (!finished && (task.status === 'done' || task.status === 'failed')) setFinished(true) // stop polling
+
+  async function apply(action: 'merge' | 'discard') {
+    if (action === 'discard' && !confirm('이 변경을 버릴까요? 브랜치가 삭제됩니다.')) return
+    setApplyError('')
+    try {
+      await api('POST', `${path}/apply`, { action })
+      reload() // now `applying`: polls until the runner reports back
+    } catch (err) {
+      setApplyError(errorText(err))
+    }
+  }
 
   return (
     <article>
@@ -166,6 +206,44 @@ function Detail({ path }: { path: string }) {
         ))}
         {task.status === 'running' && task.steps.length === 0 && <li className="muted">팀장이 계획을 세우는 중…</li>}
       </ol>
+      {task.project && SETTLED.concat('applying').includes(task.status) && task.status !== 'failed' && (
+        <section className="changes">
+          <div className="title">
+            <h3>변경 사항</h3>
+            <span className="muted small">
+              {task.project}
+              {task.branch && ` · ${task.branch} → ${task.base_branch}`}
+            </span>
+          </div>
+          {!task.branch && <p className="muted">파일 변경이 없습니다.</p>}
+          {task.diff_stat && <pre>{task.diff_stat}</pre>}
+          {task.diff && <Diff text={task.diff} />}
+          {task.result && <p className={task.status === 'review' ? 'error' : 'note'} role="status">{task.result}</p>}
+          {applyError && <p className="error" role="alert">{applyError}</p>}
+          {task.status === 'review' && (
+            <div className="actions">
+              <button onClick={() => apply('merge')}>{task.base_branch}에 반영</button>
+              <button className="ghost danger" onClick={() => apply('discard')}>버리기</button>
+              <span className="muted small">반영은 러너 PC의 저장소가 {task.base_branch} 브랜치이고 커밋 안 된 변경이 없을 때만 됩니다.</span>
+            </div>
+          )}
+          {task.status === 'applying' && <p className="muted">러너가 처리하는 중…</p>}
+        </section>
+      )}
     </article>
+  )
+}
+
+function Diff({ text }: { text: string }) {
+  return (
+    <pre className="diff">
+      {text.split('\n').map((line, i) => {
+        const kind = line.startsWith('+') && !line.startsWith('+++') ? 'add'
+          : line.startsWith('-') && !line.startsWith('---') ? 'del'
+          : line.startsWith('@@') ? 'hunk'
+          : line.startsWith('diff ') ? 'file' : ''
+        return <span key={i} className={kind}>{line}{'\n'}</span>
+      })}
+    </pre>
   )
 }

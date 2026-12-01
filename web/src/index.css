@@ -156,3 +156,12 @@ legend { padding: 0 .35rem; font-size: .9rem; }
 .skills { display: flex; flex-wrap: wrap; gap: .4rem 1rem; max-height: 14rem; overflow: auto; }
 label.check { display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
 .actions { display: flex; align-items: center; gap: 1rem; }
+
+.changes { margin-top: 1.5rem; display: grid; gap: .75rem; }
+.changes h3 { margin: 0; }
+.diff .add { color: #8fe0b0; background: #15301f; }
+.diff .del { color: #f3a5a5; background: #3a1a1a; }
+.diff .hunk { color: #8ab4f8; }
+.diff .file { color: var(--text); font-weight: 600; }
+.composer select { width: 100%; }
+.actions { flex-wrap: wrap; } .actions button { white-space: nowrap; flex: none; }

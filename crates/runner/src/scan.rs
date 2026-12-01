@@ -30,7 +30,7 @@ pub struct Skill {
 pub async fn clis() -> Vec<(&'static str, String)> {
     let mut found = vec![];
     for cli in CLIS {
-        if let Ok(v) = exec::run(cli, &["--version".into()], Duration::from_secs(15)).await {
+        if let Ok(v) = exec::run(cli, &["--version".into()], Duration::from_secs(15), None).await {
             found.push((cli, v.lines().next().unwrap_or("").to_string()));
         }
     }

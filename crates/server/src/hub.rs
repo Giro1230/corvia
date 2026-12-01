@@ -10,7 +10,7 @@ use axum::{
 };
 use crew_core::{
     agent::Agent,
-    protocol::{RunEvent, RunnerMsg, ServerMsg},
+    protocol::{ApplyAction, RunEvent, RunnerMsg, ServerMsg},
 };
 use futures_util::{stream::SplitStream, SinkExt, StreamExt};
 use sqlx::PgPool;
@@ -28,6 +28,7 @@ struct Conn {
     workspace_id: Uuid,
     name: String,
     clis: Vec<String>,
+    projects: Vec<String>,
     tx: mpsc::UnboundedSender<ServerMsg>,
 }
 
@@ -54,6 +55,15 @@ impl Hub {
             .iter()
             .find(|(_, c)| c.workspace_id == workspace_id)
             .map(|(id, c)| (*id, c.clone()))
+    }
+
+    fn get(&self, runner_id: Uuid) -> Option<Conn> {
+        self.conns.lock().unwrap().get(&runner_id).cloned()
+    }
+
+    /// Sends to a connected runner; false if it is offline.
+    pub fn send(&self, runner_id: Uuid, msg: ServerMsg) -> bool {
+        self.get(runner_id).is_some_and(|c| c.tx.send(msg).is_ok())
     }
 
     /// Removes the entry only if it is still this connection (the runner may have reconnected).
@@ -176,11 +186,12 @@ async fn serve(
         version,
         clis,
         skills,
+        projects,
     } = hello
     else {
         return Err("first message must be hello".into());
     };
-    let info = serde_json::json!({ "version": version, "clis": clis, "skills": skills });
+    let info = serde_json::json!({ "version": version, "clis": clis, "skills": skills, "projects": projects });
     let db_err = |e: sqlx::Error| e.to_string();
     sqlx::query("UPDATE runners SET info = $2, last_seen_at = now() WHERE id = $1")
         .bind(runner_id)
@@ -196,6 +207,7 @@ async fn serve(
     let (tx, mut rx) = mpsc::unbounded_channel::<ServerMsg>();
     let conn_id = Uuid::new_v4();
     let clis = clis.into_iter().map(|c| c.name).collect();
+    let projects = projects.into_iter().map(|p| p.name).collect();
     st.hub.conns.lock().unwrap().insert(
         runner_id,
         Conn {
@@ -203,6 +215,7 @@ async fn serve(
             workspace_id,
             name,
             clis,
+            projects,
             tx,
         },
     );
@@ -239,6 +252,12 @@ async fn serve(
                         eprintln!("run {run_id}: {e}");
                     }
                 }
+                Ok(Ok(Some(RunnerMsg::ApplyResult { run_id, action, ok, message }))) => {
+                    let Ok(run_id) = run_id.parse() else { continue };
+                    if let Err(e) = apply_result(&st.db, runner_id, run_id, action, ok, &message).await {
+                        eprintln!("run {run_id}: {e}");
+                    }
+                }
                 Ok(Ok(_)) => {}
             }
         }
@@ -267,6 +286,15 @@ pub async fn fail_running(
          )
          UPDATE steps SET status = 'failed', finished_at = now()
          WHERE status = 'running' AND run_id IN (SELECT id FROM f)",
+    )
+    .bind(runner_id)
+    .bind(why)
+    .execute(db)
+    .await?;
+    // An interrupted merge/discard goes back to review so it can be retried.
+    sqlx::query(
+        "UPDATE runs SET status = 'review', result = $2
+         WHERE status = 'applying' AND ($1::uuid IS NULL OR runner_id = $1)",
     )
     .bind(runner_id)
     .bind(why)
@@ -308,14 +336,21 @@ pub async fn load_agents(db: &PgPool, workspace_id: Uuid) -> Result<Vec<Agent>, 
         .collect())
 }
 
-/// Sends queued runs of the workspace to a connected runner, if any.
+async fn fail_queued(db: &PgPool, run_id: Uuid, error: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE runs SET status = 'failed', error = $2, finished_at = now() WHERE id = $1 AND status = 'queued'")
+        .bind(run_id)
+        .bind(error)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Sends queued runs of the workspace to connected runners. A project run goes only to
+/// the runner that owns the project (it waits while that runner is offline).
 /// Agents whose CLI the runner lacks are left out (and noted); no orchestrator means the run fails.
 pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), sqlx::Error> {
-    let Some((runner_id, conn)) = st.hub.pick(workspace_id) else {
-        return Ok(());
-    };
-    let queued: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.id, t.body FROM runs r JOIN tasks t ON t.id = r.task_id
+    let queued: Vec<(Uuid, String, Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT r.id, t.body, t.project_runner_id, t.project_name FROM runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.workspace_id = $1 AND r.status = 'queued' ORDER BY r.created_at",
     )
     .bind(workspace_id)
@@ -324,47 +359,71 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
     if queued.is_empty() {
         return Ok(());
     }
+    let agents = load_agents(&st.db, workspace_id).await?;
 
-    let (team, missing): (Vec<Agent>, Vec<Agent>) = load_agents(&st.db, workspace_id)
-        .await?
-        .into_iter()
-        .partition(|a| conn.clis.contains(&a.cli));
-    let notice = (!missing.is_empty()).then(|| {
-        let names: Vec<_> = missing
-            .iter()
-            .map(|a| format!("{}({})", a.name, a.cli))
-            .collect();
-        format!("러너 {}에 없는 CLI라 제외: {}", conn.name, names.join(", "))
-    });
-    let error = (!team.iter().any(|a| a.name == "orchestrator"))
-        .then(|| format!("orchestrator를 실행할 CLI가 러너 {}에 없습니다", conn.name));
-    let snapshot: BTreeMap<&str, &Agent> = team.iter().map(|a| (a.name.as_str(), a)).collect();
-    let snapshot = serde_json::to_value(snapshot).unwrap();
+    for (run_id, task, project_runner, project) in queued {
+        let target = match (&project, project_runner) {
+            (None, _) => st.hub.pick(workspace_id),
+            (Some(_), Some(rid)) => st.hub.get(rid).map(|c| (rid, c)),
+            (Some(_), None) => {
+                fail_queued(&st.db, run_id, "프로젝트가 있던 러너가 제거되었습니다").await?;
+                continue;
+            }
+        };
+        let Some((runner_id, conn)) = target else {
+            continue;
+        }; // stays queued
+        if let Some(p) = &project {
+            if !conn.projects.contains(p) {
+                let msg = format!(
+                    "러너 {}에 프로젝트 `{p}`가 등록되어 있지 않습니다",
+                    conn.name
+                );
+                fail_queued(&st.db, run_id, &msg).await?;
+                continue;
+            }
+        }
 
-    for (run_id, task) in queued {
-        let status = if error.is_some() { "failed" } else { "running" };
+        let (team, missing): (Vec<&Agent>, Vec<&Agent>) =
+            agents.iter().partition(|a| conn.clis.contains(&a.cli));
+        let notice = (!missing.is_empty()).then(|| {
+            let names: Vec<_> = missing
+                .iter()
+                .map(|a| format!("{}({})", a.name, a.cli))
+                .collect();
+            format!("러너 {}에 없는 CLI라 제외: {}", conn.name, names.join(", "))
+        });
+        if !team.iter().any(|a| a.name == "orchestrator") {
+            fail_queued(
+                &st.db,
+                run_id,
+                &format!("orchestrator를 실행할 CLI가 러너 {}에 없습니다", conn.name),
+            )
+            .await?;
+            continue;
+        }
+        let snapshot: BTreeMap<&str, &Agent> = team.iter().map(|a| (a.name.as_str(), *a)).collect();
         let claimed = sqlx::query(
-            "UPDATE runs SET status = $2, runner_id = $3, agents = $4, notice = $5, error = $6, started_at = now(),
-                 finished_at = CASE WHEN $2 = 'failed' THEN now() END
+            "UPDATE runs SET status = 'running', runner_id = $2, agents = $3, notice = $4, started_at = now()
              WHERE id = $1 AND status = 'queued'",
         )
         .bind(run_id)
-        .bind(status)
         .bind(runner_id)
-        .bind(&snapshot)
+        .bind(serde_json::to_value(snapshot).unwrap())
         .bind(&notice)
-        .bind(&error)
         .execute(&st.db)
         .await?
         .rows_affected()
             == 1;
-        if !claimed || error.is_some() {
+        if !claimed {
             continue;
         }
+        let agents = team.into_iter().cloned().collect();
         let msg = ServerMsg::Dispatch {
             run_id: run_id.to_string(),
             task,
-            agents: team.clone(),
+            agents,
+            project,
         };
         if conn.tx.send(msg).is_err() {
             finish(
@@ -380,6 +439,7 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
     Ok(())
 }
 
+/// Ends a running run. `done` becomes `review` when the run left changes to look at.
 async fn finish(
     db: &PgPool,
     runner_id: Uuid,
@@ -389,7 +449,8 @@ async fn finish(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "WITH f AS (
-            UPDATE runs SET status = $3, error = $4, finished_at = now()
+            UPDATE runs SET status = CASE WHEN $3 = 'done' AND branch IS NOT NULL THEN 'review' ELSE $3 END,
+                            error = $4, finished_at = now()
             WHERE id = $1 AND runner_id = $2 AND status = 'running' RETURNING id
          )
          UPDATE steps SET status = 'failed', finished_at = now()
@@ -455,9 +516,53 @@ async fn handle_event(
             .execute(db)
             .await?;
         }
+        RunEvent::Changes {
+            branch,
+            base_branch,
+            base_commit,
+            stat,
+            diff,
+        } => {
+            sqlx::query(
+                "UPDATE runs SET branch = $3, base_branch = $4, base_commit = $5, diff_stat = $6, diff = $7
+                 WHERE id = $1 AND runner_id = $2 AND status = 'running'",
+            )
+            .bind(run_id)
+            .bind(runner_id)
+            .bind(branch)
+            .bind(base_branch)
+            .bind(base_commit)
+            .bind(stat)
+            .bind(diff)
+            .execute(db)
+            .await?;
+        }
         RunEvent::Failed { error } => finish(db, runner_id, run_id, "failed", Some(&error)).await?,
         RunEvent::Done => finish(db, runner_id, run_id, "done", None).await?,
     }
+    Ok(())
+}
+
+async fn apply_result(
+    db: &PgPool,
+    runner_id: Uuid,
+    run_id: Uuid,
+    action: ApplyAction,
+    ok: bool,
+    message: &str,
+) -> Result<(), sqlx::Error> {
+    let status = match (ok, action) {
+        (false, _) => "review",
+        (true, ApplyAction::Merge) => "applied",
+        (true, ApplyAction::Discard) => "rejected",
+    };
+    sqlx::query("UPDATE runs SET status = $3, result = $4 WHERE id = $1 AND runner_id = $2 AND status = 'applying'")
+        .bind(run_id)
+        .bind(runner_id)
+        .bind(status)
+        .bind(message)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

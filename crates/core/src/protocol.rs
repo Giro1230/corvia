@@ -17,6 +17,24 @@ pub struct SkillInfo {
     pub description: String,
 }
 
+/// A git repo the runner's owner allowed (`crew runner project add`).
+/// The server only ever refers to projects by name; the runner maps name -> path itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub name: String,
+    pub path: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplyAction {
+    /// Merge the run's branch into the branch it started from.
+    Merge,
+    /// Delete the run's branch.
+    Discard,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RunnerMsg {
@@ -24,10 +42,18 @@ pub enum RunnerMsg {
         version: String,
         clis: Vec<CliInfo>,
         skills: Vec<SkillInfo>,
+        #[serde(default)]
+        projects: Vec<ProjectInfo>,
     },
     Event {
         run_id: String,
         event: RunEvent,
+    },
+    ApplyResult {
+        run_id: String,
+        action: ApplyAction,
+        ok: bool,
+        message: String,
     },
 }
 
@@ -41,6 +67,16 @@ pub enum ServerMsg {
         run_id: String,
         task: String,
         agents: Vec<Agent>,
+        /// Project name; agents then edit files in a worktree of it.
+        #[serde(default)]
+        project: Option<String>,
+    },
+    Apply {
+        run_id: String,
+        action: ApplyAction,
+        project: String,
+        branch: String,
+        base_branch: String,
     },
 }
 
@@ -59,6 +95,14 @@ pub enum RunEvent {
     StepDone {
         idx: u32,
         output: String,
+    },
+    /// Project runs only, before `Done`: what the agents changed, committed on `branch`.
+    Changes {
+        branch: String,
+        base_branch: String,
+        base_commit: String,
+        stat: String,
+        diff: String,
     },
     Failed {
         error: String,
