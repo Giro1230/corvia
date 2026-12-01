@@ -1,0 +1,9 @@
+[package]
+name = "crew"
+version.workspace = true
+edition.workspace = true
+license = "MIT" # becomes AGPL-3.0 when the server crate is linked in (Step 2)
+
+[dependencies]
+crew-runner.workspace = true
+tokio.workspace = true

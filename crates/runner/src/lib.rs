@@ -1,0 +1,5 @@
+//! Runs on the user's PC: executes AI CLIs, scans what is installed.
+pub mod cli;
+pub mod exec;
+pub mod local;
+pub mod scan;

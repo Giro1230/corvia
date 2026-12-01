@@ -1,0 +1,119 @@
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+pub struct Agent {
+    pub name: String,
+    pub cli: String,
+    pub model: Option<String>,
+    pub description: String,
+    pub skills: Vec<String>,
+    pub timeout_secs: Option<u64>,
+    pub persona: String,
+}
+
+/// `---` key: value header + body. Handles CRLF and folded (`>` / `|`) values.
+/// Used for agent files and CLI `SKILL.md` files.
+pub fn frontmatter(text: &str) -> Option<(BTreeMap<String, String>, String)> {
+    let text = text.replace("\r\n", "\n");
+    let rest = text.strip_prefix("---\n")?;
+    let (head, body) = rest.split_once("\n---")?;
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    let mut last: Option<String> = None;
+    for line in head.lines() {
+        if line.starts_with([' ', '\t']) {
+            if let Some(v) = last.as_ref().and_then(|k| kv.get_mut(k)) {
+                if !v.is_empty() {
+                    v.push(' ');
+                }
+                v.push_str(line.trim());
+            }
+        } else if let Some((k, v)) = line.split_once(':') {
+            let v = v.trim();
+            let v = if matches!(v, ">" | "|" | ">-" | "|-") {
+                ""
+            } else {
+                v
+            };
+            kv.insert(k.trim().to_string(), v.trim_matches(['"', '\'']).to_string());
+            last = Some(k.trim().to_string());
+        }
+    }
+    let body = body.split_once('\n').map_or("", |(_, b)| b);
+    Some((kv, body.trim().to_string()))
+}
+
+pub fn parse_agent(name: &str, text: &str) -> Result<Agent, String> {
+    let (kv, persona) = frontmatter(text).ok_or("missing or unclosed --- header")?;
+    let get = |k: &str| kv.get(k).filter(|v| !v.is_empty()).cloned();
+    Ok(Agent {
+        name: name.to_string(),
+        cli: get("cli").ok_or("cli required")?,
+        model: get("model"),
+        description: get("description").unwrap_or_default(),
+        skills: get("skills")
+            .map(|s| {
+                s.split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        timeout_secs: get("timeout")
+            .map(|t| t.parse().map_err(|_| format!("bad timeout: {t}")))
+            .transpose()?,
+        persona,
+    })
+}
+
+/// Persona + each skill document.
+pub fn system_prompt(
+    a: &Agent,
+    skill_doc: impl Fn(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let mut s = a.persona.clone();
+    for skill in &a.skills {
+        s += &format!("\n\n# Skill: {skill}\n{}", skill_doc(skill)?);
+    }
+    Ok(s)
+}
+
+pub fn plan_prompt(system: &str, team: &[&Agent], task: &str) -> String {
+    let roster: String = team
+        .iter()
+        .map(|a| format!("- {}: {}\n", a.name, a.description))
+        .collect();
+    format!("{system}\n\n## 팀원\n{roster}\n## 작업\n{task}")
+}
+
+pub fn step_prompt(system: &str, task: &str, prev: &str, instruction: &str) -> String {
+    let prev = if prev.is_empty() { "(없음)" } else { prev };
+    format!("{system}\n\n## 전체 작업\n{task}\n\n## 이전 단계 결과\n{prev}\n\n## 너의 지시\n{instruction}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_agent() {
+        let a = parse_agent(
+            "r",
+            "---\r\ncli: codex\r\nmodel: gpt-6\r\nskills: a, b\r\ntimeout: 60\r\n---\r\n깐깐함\r\n",
+        )
+        .unwrap();
+        assert_eq!(a.cli, "codex");
+        assert_eq!(a.model.as_deref(), Some("gpt-6"));
+        assert_eq!(a.skills, ["a", "b"]);
+        assert_eq!(a.timeout_secs, Some(60));
+        assert_eq!(a.persona, "깐깐함");
+        assert!(parse_agent("x", "no header").is_err());
+        assert!(parse_agent("x", "---\nmodel: m\n---\n").is_err());
+    }
+
+    #[test]
+    fn folded_skill_description() {
+        let (kv, _) =
+            frontmatter("---\nname: s\ndescription: >\n  line one\n  line two\n---\nbody").unwrap();
+        assert_eq!(kv["description"], "line one line two");
+    }
+}
