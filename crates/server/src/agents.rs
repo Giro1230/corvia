@@ -39,6 +39,7 @@ struct Row {
     timeout_secs: Option<i32>,
     persona: String,
     review: bool,
+    character: Option<String>,
     version: i32,
 }
 
@@ -53,6 +54,7 @@ impl From<Row> for AgentOut {
             timeout_secs: r.timeout_secs.map(|t| t as u64),
             persona: r.persona,
             review: r.review,
+            character: r.character,
         };
         AgentOut {
             agent,
@@ -64,7 +66,7 @@ impl From<Row> for AgentOut {
 /// An office's team, orchestrator first. Also what gets dispatched to runners.
 pub async fn load(db: &sqlx::PgPool, office_id: Uuid) -> Result<Vec<AgentOut>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, character, version
          FROM agents WHERE office_id = $1 ORDER BY name = 'orchestrator' DESC, name",
     )
     .bind(office_id)
@@ -99,7 +101,7 @@ async fn one(
 ) -> Result<Json<AgentOut>, ApiError> {
     let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     let row: Row = sqlx::query_as(
-        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, version
+        "SELECT name, description, cli, model, skills, timeout_secs, persona, review, character, version
          FROM agents WHERE office_id = $1 AND name = $2",
     )
     .bind(office)
@@ -126,6 +128,8 @@ pub(crate) struct Input {
     persona: String,
     #[serde(default)]
     review: bool,
+    #[serde(default)]
+    character: Option<String>,
 }
 
 pub(crate) fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
@@ -180,6 +184,19 @@ pub(crate) fn validate(i: Input) -> Result<Agent, String> {
     if description.chars().count() > 200 {
         return Err("설명은 200자 이내".into());
     }
+    // only the web reads it, but it is stored and shown: keep it to simple pairs
+    let character = i
+        .character
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty());
+    if character.as_ref().is_some_and(|c| {
+        c.len() > 200
+            || !c
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "_=:. -".contains(ch))
+    }) {
+        return Err("캐릭터 설정이 올바르지 않습니다".into());
+    }
     Ok(Agent {
         name,
         cli: i.cli,
@@ -189,6 +206,7 @@ pub(crate) fn validate(i: Input) -> Result<Agent, String> {
         timeout_secs: i.timeout_secs,
         persona,
         review: i.review,
+        character,
     })
 }
 
@@ -205,8 +223,8 @@ async fn create(
     let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     let a = validate(i).map_err(bad)?;
     let res = sqlx::query(
-        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review)
-         VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review, character)
+         VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9, $11)",
     )
     .bind(m.workspace_id)
     .bind(&a.name)
@@ -218,6 +236,7 @@ async fn create(
     .bind(&a.persona)
     .bind(a.review)
     .bind(office)
+    .bind(&a.character)
     .execute(&st.db)
     .await;
     match res {
@@ -250,7 +269,7 @@ async fn update(
     let a = validate(i).map_err(bad)?;
     let version: i32 = sqlx::query_scalar(
         "UPDATE agents SET description = $3, cli = $4, model = $5, skills = $6, timeout_secs = $7, persona = $8,
-                review = $9, version = version + 1, updated_at = now()
+                review = $9, character = $10, version = version + 1, updated_at = now()
          WHERE office_id = $1 AND name = $2 RETURNING version",
     )
     .bind(office)
@@ -262,6 +281,7 @@ async fn update(
     .bind(a.timeout_secs.map(|t| t as i32))
     .bind(&a.persona)
     .bind(a.review)
+    .bind(&a.character)
     .fetch_optional(&st.db)
     .await?
     .ok_or_else(not_found)?;
@@ -306,6 +326,7 @@ mod tests {
             timeout_secs: None,
             persona: " p ".into(),
             review: false,
+            character: None,
         }
     }
 
@@ -329,6 +350,16 @@ mod tests {
         assert!(validate(input("x", "claude", Some("a b"))).is_err());
         let mut i = input("x", "claude", None);
         i.timeout_secs = Some(5);
+        assert!(validate(i).is_err());
+
+        let mut i = input("x", "claude", None);
+        i.character = Some(" body=female hair=bob:black ".into());
+        assert_eq!(
+            validate(i).unwrap().character.as_deref(),
+            Some("body=female hair=bob:black")
+        );
+        let mut i = input("x", "claude", None);
+        i.character = Some("body=<script>".into());
         assert!(validate(i).is_err());
     }
 }

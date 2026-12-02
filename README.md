@@ -156,5 +156,6 @@ DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew cargo test
 | `crates/server` | API · 인증 · 러너 허브 · 작업 큐 | AGPL-3.0 |
 | `crates/crew` | `crew server` / `crew runner` 실행 파일 | AGPL-3.0 |
 | `web` | React 웹 (`app/` 라우터 · 레이아웃, `features/` 화면, `components/` 공용 UI, `lib/` API · 쿼리) | AGPL-3.0 |
+| `web/public/characters/lpc` | 오피스 캐릭터 그림 ([LPC](https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator)) | 파일별 OGA-BY 3.0 · CC0 · CC-BY 4.0, 작가는 [CREDITS.csv](web/public/characters/lpc/CREDITS.csv) |
 
 각 AI CLI는 **본인 계정으로, 본인 PC에서** 실행됩니다. 사용 전에 각 서비스의 이용약관을 확인하세요.

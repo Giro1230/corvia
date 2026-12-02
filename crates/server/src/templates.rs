@@ -98,8 +98,8 @@ pub async fn insert_agent(
     a: &Agent,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (office_id, name) DO NOTHING",
+        "INSERT INTO agents (workspace_id, office_id, name, description, cli, model, skills, timeout_secs, persona, review, character)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (office_id, name) DO NOTHING",
     )
     .bind(workspace_id)
     .bind(office_id)
@@ -111,6 +111,7 @@ pub async fn insert_agent(
     .bind(a.timeout_secs.map(|t| t as i32))
     .bind(&a.persona)
     .bind(a.review)
+    .bind(&a.character)
     .execute(db)
     .await?;
     Ok(())

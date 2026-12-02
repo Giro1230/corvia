@@ -16,6 +16,7 @@ import { useRunners } from '@/features/settings/api'
 import { useLibrary } from '@/features/skills/api'
 import { useSend } from '@/lib/query'
 import type { Agent } from '@/lib/types'
+import { CharacterPicker } from '@/features/characters/CharacterPicker'
 import { useAgentsPath } from './api'
 
 const CLIS = ['claude', 'codex', 'agy']
@@ -175,6 +176,13 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
           </Callout>
         )}
       </fieldset>
+
+      <section aria-labelledby="character-h" className="grid gap-3">
+        <h2 id="character-h" className="flex items-baseline gap-2 font-medium">
+          캐릭터 <span className="text-xs font-normal text-muted-foreground">오피스에서 이 모습으로 돌아다닙니다</span>
+        </h2>
+        <CharacterPicker name={a.name} value={a.character} onChange={(character) => set({ character })} />
+      </section>
 
       <Field id="persona" label="페르소나" hint="이 에이전트의 역할 · 말투 · 규칙">
         <Textarea id="persona" required rows={12} value={a.persona} onChange={(e) => set({ persona: e.target.value })} className="min-h-48 leading-relaxed" />

@@ -15,6 +15,10 @@ pub struct Agent {
     /// agent of the previous step, then this agent checks again (see `run::orchestrate`).
     #[serde(default)]
     pub review: bool,
+    /// How the agent looks in the office view: `key=value` pairs the web reads
+    /// (e.g. `body=female hair=bob:black`). Runners ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
 }
 
 /// Appended by the runner to a review agent's prompt, so the verdict format doesn't
@@ -86,6 +90,7 @@ pub fn parse_agent(name: &str, text: &str) -> Result<Agent, String> {
             .transpose()?,
         persona,
         review: get("review").is_some_and(|v| v == "true"),
+        character: get("character"),
     })
 }
 
