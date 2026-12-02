@@ -11,13 +11,50 @@ type Ctx = {
   /** The office being edited / given new work, remembered per workspace. */
   office?: Office
   chooseOffice: (id: string) => void
+  /** Switch to another workspace this user belongs to (remembered on this browser). */
+  chooseWorkspace: (id: string) => void
 }
 
 const WorkspaceCtx = createContext<Ctx | null>(null)
 
+const WS_KEY = 'crew.workspace'
+
 export function WorkspaceProvider({ me, children }: { me: Me; children: ReactNode }) {
-  // ponytail: first workspace only; a switcher when members can join several (Step 9)
-  const ws = me.workspaces[0]
+  const [wsId, setWsId] = useState(() => localStorage.getItem(WS_KEY) ?? '')
+  const ws = me.workspaces.find((w) => w.id === wsId) ?? me.workspaces[0]
+  const chooseWorkspace = (id: string) => {
+    localStorage.setItem(WS_KEY, id)
+    setWsId(id)
+  }
+  if (!ws) return <NoWorkspace />
+  return (
+    <InWorkspace me={me} ws={ws} chooseWorkspace={chooseWorkspace}>
+      {children}
+    </InWorkspace>
+  )
+}
+
+/** Signed in but in no workspace (left the last one): only an invite link brings them in. */
+function NoWorkspace() {
+  return (
+    <main className="mx-auto grid max-w-md gap-2 px-6 py-24 text-center">
+      <h1 className="text-lg font-semibold">속한 워크스페이스가 없습니다</h1>
+      <p className="text-muted-foreground">워크스페이스 소유자에게 초대 링크를 받아 여세요.</p>
+    </main>
+  )
+}
+
+function InWorkspace({
+  me,
+  ws,
+  chooseWorkspace,
+  children,
+}: {
+  me: Me
+  ws: Workspace
+  chooseWorkspace: (id: string) => void
+  children: ReactNode
+}) {
   const base = `/w/${ws.id}`
   const storeKey = `crew.office.${ws.id}`
   const [officeId, setOfficeId] = useState(() => localStorage.getItem(storeKey) ?? '')
@@ -28,7 +65,7 @@ export function WorkspaceProvider({ me, children }: { me: Me; children: ReactNod
     setOfficeId(id)
   }
   return (
-    <WorkspaceCtx.Provider value={{ me, ws, base, offices, office, chooseOffice }}>{children}</WorkspaceCtx.Provider>
+    <WorkspaceCtx.Provider value={{ me, ws, base, offices, office, chooseOffice, chooseWorkspace }}>{children}</WorkspaceCtx.Provider>
   )
 }
 

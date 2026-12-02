@@ -109,7 +109,22 @@ impl FromRequestParts<AppState> for CurrentUser {
 /// Non-members get 404 (not 403) so workspace ids can't be probed.
 pub struct Member {
     pub workspace_id: Uuid,
+    pub user_id: Uuid,
     pub role: String,
+}
+
+impl Member {
+    /// Managing who is in the workspace is for owners.
+    pub fn owner(&self) -> Result<(), ApiError> {
+        if self.role == "owner" {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "워크스페이스 소유자만 할 수 있습니다",
+            ))
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for Member {
@@ -134,6 +149,10 @@ impl FromRequestParts<AppState> for Member {
         .fetch_optional(&st.db)
         .await?
         .ok_or_else(not_found)?;
-        Ok(Self { workspace_id, role })
+        Ok(Self {
+            workspace_id,
+            user_id: user.id,
+            role,
+        })
     }
 }

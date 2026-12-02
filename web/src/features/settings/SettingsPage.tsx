@@ -1,5 +1,4 @@
-import { Check, Copy, Plus, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { Plus, Trash2, X } from 'lucide-react'
 import { useWorkspace } from '@/app/workspace'
 import { Callout } from '@/components/Callout'
 import { Confirm } from '@/components/Confirm'
@@ -9,6 +8,8 @@ import { useSend } from '@/lib/query'
 import type { Runner } from '@/lib/types'
 import { ago, cn } from '@/lib/utils'
 import { useRunners } from './api'
+import { Command } from './Command'
+import { Members } from './Members'
 
 /** Runners: the PCs that run claude · codex · agy for this workspace. */
 export function SettingsPage() {
@@ -61,6 +62,8 @@ export function SettingsPage() {
           <Command text={`crew runner project add ~/code/my-app\ncrew runner`} />
         </div>
       </details>
+
+      <Members />
     </div>
   )
 }
@@ -119,23 +122,5 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         <dd>{r.info.skills?.length ?? 0}개</dd>
       </dl>
     </li>
-  )
-}
-
-/** A shell command with a copy button. */
-function Command({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-  return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-lg border bg-ink p-3 pr-12 font-mono text-[0.8rem] leading-relaxed">{text}</pre>
-      <Button variant="ghost" size="icon-sm" className="absolute top-1.5 right-1.5" onClick={copy} aria-label="명령 복사">
-        {copied ? <Check className="text-mint" /> : <Copy />}
-      </Button>
-    </div>
   )
 }

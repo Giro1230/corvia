@@ -14,6 +14,7 @@ import { useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { Wordmark } from '@/components/Wordmark'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useRunners } from '@/features/settings/api'
@@ -107,7 +108,7 @@ function Count({ n, className }: { n: number; className?: string }) {
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { me, ws } = useWorkspace()
+  const { me, ws, chooseWorkspace } = useWorkspace()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { data: tasks } = useTasks()
@@ -126,7 +127,22 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex h-full flex-col gap-6 p-3">
       <div className="grid gap-0.5 px-2 pt-2">
         <Wordmark className="text-base" />
-        <span className="truncate pl-[18px] text-xs text-muted-foreground">{ws.name}</span>
+        {me.workspaces.length > 1 ? (
+          <Select value={ws.id} onValueChange={chooseWorkspace}>
+            <SelectTrigger size="sm" aria-label="워크스페이스" className="ml-[10px] h-7 w-[calc(100%-10px)] border-0 px-2 text-xs text-muted-foreground shadow-none">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {me.workspaces.map((w) => (
+                <SelectItem key={w.id} value={w.id}>
+                  {w.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="truncate pl-[18px] text-xs text-muted-foreground">{ws.name}</span>
+        )}
       </div>
 
       <nav aria-label="메인" className="grid gap-0.5">

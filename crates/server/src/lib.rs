@@ -3,6 +3,7 @@ mod agents;
 mod api;
 mod auth;
 mod hub;
+mod members;
 mod offices;
 mod skills;
 mod templates;
@@ -119,7 +120,8 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
                 .merge(work::routes())
                 .merge(agents::routes())
                 .merge(skills::routes())
-                .merge(offices::routes()),
+                .merge(offices::routes())
+                .merge(members::routes()),
         )
         .fallback_service(spa)
         .layer(SetResponseHeaderLayer::overriding(

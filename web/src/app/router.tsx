@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate, useRouteError } from 'react-router'
 import { Login } from '@/features/auth/Login'
 import { Setup } from '@/features/auth/Setup'
+import { Invite } from '@/features/auth/Invite'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/api'
 import { Layout } from './Layout'
@@ -14,6 +15,7 @@ const page =
 export const router = createBrowserRouter([
   { path: '/setup', Component: Setup },
   { path: '/login', Component: Login },
+  { path: '/invite/:token', Component: Invite },
   {
     Component: RequireAuth,
     ErrorBoundary: RouteError,
