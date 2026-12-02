@@ -48,6 +48,12 @@ export function Layout() {
 
   return (
     <div className="min-h-svh md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-mint px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        본문으로 건너뛰기
+      </a>
       <aside className="sticky top-0 hidden h-svh border-r bg-desk/50 md:block">
         <Sidebar />
       </aside>
@@ -59,7 +65,16 @@ export function Layout() {
                 <Menu />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-64 p-0">
+            <SheetContent
+              side="left"
+              className="w-64 p-0"
+              // start on the current page's item, not the last button in the panel
+              onOpenAutoFocus={(e) => {
+                e.preventDefault()
+                const panel = e.currentTarget as HTMLElement
+                ;(panel.querySelector<HTMLElement>('nav [aria-current="page"]') ?? panel.querySelector<HTMLElement>('nav a'))?.focus()
+              }}
+            >
               <SheetTitle className="sr-only">{ws.name} 메뉴</SheetTitle>
               <Sidebar onNavigate={() => setOpen(false)} />
             </SheetContent>
@@ -75,7 +90,7 @@ export function Layout() {
             </Button>
           )}
         </header>
-        <main>
+        <main id="main" tabIndex={-1} className="outline-none">
           <Outlet />
         </main>
       </div>

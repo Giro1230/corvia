@@ -322,7 +322,7 @@ web/src/
 │   ├── router.tsx           # 라우트 표 (화면은 lazy)
 │   ├── RequireAuth.tsx      # /me 확인 → 없으면 /login · /setup
 │   ├── Layout.tsx           # 사이드바 내비 + 본문 (모바일은 상단바 + 시트)
-│   └── workspace.ts         # useWorkspace(): 지금 워크스페이스 · 오피스 선택
+│   └── workspace.tsx        # useWorkspace(): 지금 워크스페이스 · 오피스 선택
 ├── features/                # 화면 단위. 각 폴더 = api.ts(쿼리 · 뮤테이션 훅) + 컴포넌트
 │   ├── auth/                # 첫 설정 · 로그인
 │   ├── tasks/               # 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영)
@@ -332,11 +332,12 @@ web/src/
 │   └── settings/            # 러너 · 프로젝트
 ├── components/
 │   ├── ui/                  # shadcn 컴포넌트 (생성 후 필요한 만큼 수정)
-│   └── …                    # 여러 화면이 쓰는 것: StatusBadge, Markdown, EmptyState, Confirm
+│   └── …                    # 여러 화면이 쓰는 것: StatusBadge, Callout, Confirm, AgentAvatar, Markdown, Wordmark
 ├── lib/
 │   ├── api.ts               # fetch 래퍼 · ApiError
 │   ├── query.ts             # QueryClient · useApi(경로) · useSend · invalidate (401 → 로그인 확인)
 │   ├── types.ts             # 서버 응답 타입
+│   ├── cli.ts               # CLI별 색
 │   └── utils.ts             # cn() · 시간 표시
 └── styles.css               # Tailwind + 디자인 토큰
 ```
@@ -589,12 +590,13 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 | W-2 ✅ | 작업 화면: 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영 · 실행 기록) |
 | W-3 ✅ | 수신함 · 보드 · 오피스 뷰 |
 | W-4 ✅ | 팀(에이전트 · 오피스 관리) · 스킬 · 설정 |
-| W-5 | 마무리: 옛 CSS · 컴포넌트 삭제, 모바일 · 키보드 점검, README 갱신 |
+| W-5 ✅ | 마무리: 옛 CSS · 컴포넌트 삭제, 모바일 · 키보드 점검, README 갱신 |
 
 - W-1: 옮기기 전 화면은 `app/legacy.tsx`가 라우트로 감싸고, 옛 CSS(`legacy.css`)는 `.legacy` 안에서만, Tailwind보다 낮은 레이어로 적용된다. 첫 설정 링크(`/?setup=…`)의 토큰은 `/setup`으로 넘어갈 때도 유지하고, 로그인하면 보던 화면으로 돌아간다.
 - W-2: 작업 화면을 `features/tasks/`로 옮김. 단계는 팀원 아바타(CLI 색)를 잇는 타임라인으로, 실행 중인 단계는 스탠드 불빛 테두리와 실시간 출력으로 보인다. 버리기 · PR은 확인 창(AlertDialog)을 거치고, 실패는 토스트로 알린다. 공용 부품: `StatusBadge` · `Callout` · `Confirm` · `AgentAvatar` · `Markdown`. CLI 색은 `lib/cli.ts` 한 곳에서 정하고, codex를 민트(사용자 할 일 색)와 겹치지 않게 바꿨다.
 - W-3: 수신함 · 보드 · 오피스 뷰를 `features/inbox|board|office/`로 옮김. 수신함 항목은 왼쪽 색 띠로 종류를 구분하고(민트 = 할 일, 빨강 = 실패), "러너 필요"도 사용자가 할 일이라 민트로 맞췄다. 보드의 실행 중 카드와 오피스 뷰의 일하는 팀원만 스탠드 불빛으로 켜진다. 오피스 평면도 애니메이션도 Tailwind 테마(`animate-glow` · `animate-dot`)로 옮겨 동작 줄이기 설정을 함께 따른다.
 - W-4: 팀 · 스킬 · 설정을 `features/team|skills|settings/`로 옮겨 모든 화면이 새 구조가 됐다. 오피스 관리는 선택 상자 옆 `⋯` 메뉴(새 오피스 · 복제 · 이름 바꾸기 · 내보내기 · 가져오기 · 삭제)로 모으고, 새 오피스는 프리셋을 고르는 창에서 만든다. 에이전트 편집은 저장 줄이 화면 아래에 붙어 있고, 검토 역할은 스위치, 스킬은 체크 목록이다. 러너 연결 명령에는 복사 버튼이 있다. `app/legacy.tsx`와 옛 화면 파일은 삭제.
+- W-5: 옛 CSS(`legacy.css`) · 연결용 파일(`api.ts` · `hooks.ts` · `Link.tsx`) · 쓰지 않는 shadcn 컴포넌트 삭제. "본문으로 건너뛰기" 링크 추가, 모바일 메뉴를 열면 지금 화면 항목에 포커스. 오피스 평면도 자리도 Tab · Enter로 이동되고 포커스 테두리가 보인다. **웹 재구성 완료 (2026-12-02).**
 
 ### Step 5.5. 오픈 소스 공개 🚀
 - 이름 중복 확인 (GitHub · crates.io · 도메인), 커밋 이력 전체 시크릿 스캔

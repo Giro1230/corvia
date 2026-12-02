@@ -1,10 +1,6 @@
-/* Layer order: screens not yet moved to Tailwind keep their old CSS in `legacy`,
-   below components/utilities so it never overrides the new UI. Removed in W-5. */
-@layer theme, base, legacy, components, utilities;
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
-@import './legacy.css' layer(legacy);
 
 /* "Night office": a dark, quiet app where only live work glows (lamp),
    and what the user must do is mint. See PLAN.md 4.8. */
