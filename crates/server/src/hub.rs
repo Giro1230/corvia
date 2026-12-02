@@ -332,10 +332,18 @@ async fn fail_queued(db: &PgPool, run_id: Uuid, error: &str) -> Result<(), sqlx:
 /// the runner that owns the project (it waits while that runner is offline).
 /// Agents whose CLI the runner lacks are left out (and noted); no orchestrator means the run fails.
 pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), sqlx::Error> {
-    type Queued = (Uuid, String, Option<Uuid>, Option<String>, Option<Uuid>);
+    type Queued = (
+        Uuid,
+        String,
+        Option<Uuid>,
+        Option<String>,
+        Option<Uuid>,
+        sqlx::types::Json<BTreeMap<String, crate::work::Override>>,
+    );
     let queued: Vec<Queued> = sqlx::query_as(
         "SELECT r.id, t.body, t.project_runner_id, t.project_name,
-                COALESCE(t.office_id, (SELECT id FROM offices WHERE workspace_id = $1 ORDER BY created_at LIMIT 1))
+                COALESCE(t.office_id, (SELECT id FROM offices WHERE workspace_id = $1 ORDER BY created_at LIMIT 1)),
+                t.overrides
          FROM runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.workspace_id = $1 AND r.status = 'queued' ORDER BY r.created_at",
     )
@@ -345,7 +353,7 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
     // each office's team, loaded once
     let mut teams: HashMap<Uuid, Vec<Agent>> = HashMap::new();
 
-    for (run_id, task, project_runner, project, office) in queued {
+    for (run_id, task, project_runner, project, office, overrides) in queued {
         let Some(office) = office else {
             fail_queued(&st.db, run_id, "오피스가 없습니다").await?;
             continue;
@@ -353,7 +361,13 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
         if let std::collections::hash_map::Entry::Vacant(e) = teams.entry(office) {
             e.insert(load_agents(&st.db, office).await?);
         }
-        let agents = &teams[&office];
+        // this task's one-off settings over the office's team
+        let mut agents = teams[&office].clone();
+        for a in &mut agents {
+            if let Some(o) = overrides.get(&a.name) {
+                o.apply(a);
+            }
+        }
         let target = match (&project, project_runner) {
             (None, _) => st.hub.pick(workspace_id),
             (Some(_), Some(rid)) => st.hub.get(rid).map(|c| (rid, c)),

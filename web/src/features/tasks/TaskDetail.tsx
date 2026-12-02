@@ -78,6 +78,14 @@ export default function TaskDetail({ id }: { id: string }) {
       )}
       {task.status === 'queued' && <Callout tone="warn">연결된 러너를 기다리는 중입니다.</Callout>}
       {task.notice && <Callout>{task.notice}</Callout>}
+      {Object.keys(task.overrides ?? {}).length > 0 && (
+        <Callout>
+          이번 작업만:{' '}
+          {Object.entries(task.overrides)
+            .map(([name, o]) => `${name} → ${[o.cli, o.model && `모델 ${o.model}`].filter(Boolean).join(' · ')}`)
+            .join(', ')}
+        </Callout>
+      )}
       {task.error && <Callout tone="error">{task.error}</Callout>}
       {task.review_failed && task.status !== 'running' && (
         <Callout tone="warn">

@@ -9,6 +9,7 @@ use axum::{
 use crew_core::protocol::{ApplyAction, ProjectInfo, ServerMsg};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub fn routes() -> Router<AppState> {
@@ -119,6 +120,33 @@ struct NewTask {
     /// The team to give it to; the default office when absent.
     #[serde(default)]
     office: Option<Uuid>,
+    /// One-off settings for this task only: agent name → CLI / model.
+    #[serde(default)]
+    overrides: BTreeMap<String, Override>,
+}
+
+/// "This time, run this agent on another CLI or model" (laid over the team at dispatch).
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct Override {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl Override {
+    /// A different CLI drops the team's model (it was for the other CLI) unless one is given.
+    pub fn apply(&self, a: &mut crew_core::agent::Agent) {
+        if let Some(cli) = &self.cli {
+            if *cli != a.cli {
+                a.cli = cli.clone();
+                a.model = None;
+            }
+        }
+        if let Some(m) = &self.model {
+            a.model = Some(m.clone());
+        }
+    }
 }
 
 const MAX_TASK_CHARS: usize = 20_000;
@@ -152,10 +180,44 @@ async fn create_task(
         }
     }
     let office = crate::offices::resolve(&st.db, m.workspace_id, req.office).await?;
+    let mut overrides = req.overrides;
+    if !overrides.is_empty() {
+        let team: Vec<String> = sqlx::query_scalar("SELECT name FROM agents WHERE office_id = $1")
+            .bind(office)
+            .fetch_all(&st.db)
+            .await?;
+        let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
+        for (name, o) in &mut overrides {
+            if !team.contains(name) {
+                return Err(bad(format!("이 오피스에 {name} 에이전트가 없습니다")));
+            }
+            o.model = o
+                .model
+                .take()
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty());
+            if o.cli
+                .as_deref()
+                .is_some_and(|c| !crate::agents::CLIS.contains(&c))
+            {
+                return Err(bad(format!(
+                    "CLI는 {} 중 하나",
+                    crate::agents::CLIS.join(", ")
+                )));
+            }
+            if o.model
+                .as_deref()
+                .is_some_and(|m| !crate::agents::model_ok(m))
+            {
+                return Err(bad("모델 이름에 쓸 수 없는 문자가 있습니다".into()));
+            }
+        }
+        overrides.retain(|_, o| o.cli.is_some() || o.model.is_some());
+    }
     let mut tx = st.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name, office_id)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name, office_id, overrides)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(m.workspace_id)
     .bind(body)
@@ -163,6 +225,7 @@ async fn create_task(
     .bind(req.project.as_ref().map(|p| p.runner_id))
     .bind(req.project.as_ref().map(|p| p.name.as_str()))
     .bind(office)
+    .bind(serde_json::to_value(&overrides).unwrap())
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO runs (task_id, workspace_id) VALUES ($1, $2)")
@@ -271,6 +334,8 @@ struct TaskDetail {
     runner: Option<String>,
     project: Option<String>,
     office: Option<String>,
+    /// this task's one-off agent settings (`NewTask::overrides`)
+    overrides: Value,
     branch: Option<String>,
     base_branch: Option<String>,
     diff_stat: Option<String>,
@@ -324,7 +389,7 @@ async fn get_task(
     let mut task: TaskDetail = sqlx::query_as(
         concat!("SELECT t.id, t.body, r.id AS run_id, r.status, r.plan, r.notice, r.error, ru.name AS runner,
                 t.project_name AS project, (SELECT name FROM offices WHERE id = t.office_id) AS office,
-                r.branch, r.base_branch, r.diff_stat, r.diff, r.result, r.pr_url, ",
+                t.overrides, r.branch, r.base_branch, r.diff_stat, r.diff, r.result, r.pr_url, ",
                 review_failed_sql!(), " AS review_failed,
                 extract(epoch FROM t.created_at)::float8 AS created_at,
                 extract(epoch FROM r.started_at)::float8 AS started_at,

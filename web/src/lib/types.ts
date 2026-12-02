@@ -57,6 +57,7 @@ export type Step = {
   started_at: number
   finished_at: number | null
 }
+export type Override = { cli?: string; model?: string }
 export type TaskDetail = {
   id: string
   body: string
@@ -67,6 +68,8 @@ export type TaskDetail = {
   runner: string | null
   project: string | null
   office: string | null
+  /** one-off settings for this task: agent → CLI / model */
+  overrides: Record<string, Override>
   branch: string | null
   base_branch: string | null
   diff_stat: string | null

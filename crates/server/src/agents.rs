@@ -145,6 +145,14 @@ pub(crate) fn slug_ok(s: &str, max: usize, extra: &str) -> bool {
         })
 }
 
+/// A model name goes into a CLI argument: plain characters, never an option.
+pub(crate) fn model_ok(m: &str) -> bool {
+    m.len() <= 64
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
+        && !m.starts_with('-')
+}
+
 /// Normalizes and checks an agent. Values end up in CLI arguments, so they are strict.
 pub(crate) fn validate(i: Input) -> Result<Agent, String> {
     let name = i.name.trim().to_string();
@@ -158,14 +166,8 @@ pub(crate) fn validate(i: Input) -> Result<Agent, String> {
         .model
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    if let Some(m) = &model {
-        let ok = m.len() <= 64
-            && m.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
-            && !m.starts_with('-');
-        if !ok {
-            return Err("모델 이름에 쓸 수 없는 문자가 있습니다".into());
-        }
+    if model.as_deref().is_some_and(|m| !model_ok(m)) {
+        return Err("모델 이름에 쓸 수 없는 문자가 있습니다".into());
     }
     let mut skills: Vec<String> = i
         .skills

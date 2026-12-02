@@ -856,3 +856,43 @@ async fn workspace_skills_travel_with_runs(db: PgPool) {
         404
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn one_off_overrides(db: PgPool) {
+    // the runner has only claude: the seeded reviewer (codex) is left out unless moved for this task
+    let (router, cookie, ws, mut runner) = start_with_runner(db, vec![]).await;
+    let c = Some(cookie.as_str());
+    let tasks = format!("/api/w/{ws}/tasks");
+    for bad in [
+        json!({"body": "x", "overrides": {"ghost": {"cli": "claude"}}}),
+        json!({"body": "x", "overrides": {"reviewer": {"cli": "bash"}}}),
+        json!({"body": "x", "overrides": {"reviewer": {"model": "--yolo"}}}),
+    ] {
+        assert_eq!(call(&router, "POST", &tasks, c, Some(bad)).await.0, 400);
+    }
+    let body = json!({"body": "x", "overrides": {"reviewer": {"cli": "claude"}, "coder": {"model": "opus"}}});
+    assert_eq!(call(&router, "POST", &tasks, c, Some(body)).await.0, 201);
+    let ServerMsg::Dispatch { agents, .. } = recv(&mut runner).await else {
+        panic!()
+    };
+    let get = |n: &str| agents.iter().find(|a| a.name == n).unwrap();
+    assert_eq!(
+        (
+            get("reviewer").cli.as_str(),
+            get("reviewer").model.as_deref()
+        ),
+        ("claude", None)
+    );
+    assert_eq!(get("coder").model.as_deref(), Some("opus"));
+    // the office's own settings are untouched
+    let reviewer = call(
+        &router,
+        "GET",
+        &format!("/api/w/{ws}/agents/reviewer"),
+        c,
+        None,
+    )
+    .await
+    .2;
+    assert_ne!(reviewer["cli"], "claude");
+}
