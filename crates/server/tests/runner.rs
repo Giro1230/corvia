@@ -205,6 +205,26 @@ async fn pair_dispatch_and_report(db: PgPool) {
     assert_eq!(step["agent_snapshot"]["cli"], "claude"); // config at run time is kept
     assert!(step["live"].is_null()); // ...and cleared once it is done
 
+    // the runner remembers who paired it, and works only while they are a member here
+    let by: Option<String> =
+        sqlx::query_scalar("SELECT u.email FROM runners r JOIN users u ON u.id = r.created_by")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(by.as_deref(), Some("a@x.io"));
+    sqlx::query("INSERT INTO users (email, name, password_hash) VALUES ('s@x.io', 'S', 'x')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let swap = |email: &'static str| {
+        sqlx::query("UPDATE runners SET created_by = (SELECT id FROM users WHERE email = $1)")
+            .bind(email)
+            .execute(&db)
+    };
+    swap("s@x.io").await.unwrap();
+    assert!(dial(&addr, &format!("Bearer {token}")).await.is_err());
+    swap("a@x.io").await.unwrap();
+
     // removing the runner disconnects it and its token stops working
     let runner_id = runners[0]["id"].as_str().unwrap();
     assert_eq!(

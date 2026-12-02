@@ -11,6 +11,7 @@ import { useRunners } from './api'
 import { Command } from './Command'
 import { Members } from './Members'
 import { Audit } from './Audit'
+import { Danger } from './Danger'
 
 /** Runners: the PCs that run claude · codex · agy for this workspace. */
 export function SettingsPage() {
@@ -66,6 +67,7 @@ export function SettingsPage() {
 
       <Members />
       <Audit />
+      <Danger />
     </div>
   )
 }

@@ -18,8 +18,8 @@ pub fn routes() -> Router<AppState> {
         .route("/setup", get(setup_status).post(setup))
         .route("/login", post(login))
         .route("/logout", post(logout))
-        .route("/me", get(me))
-        .route("/w/{workspace_id}", get(workspace))
+        .route("/me", get(me).delete(delete_account))
+        .route("/w/{workspace_id}", get(workspace).delete(delete_workspace))
 }
 
 #[derive(Serialize)]
@@ -207,4 +207,120 @@ async fn workspace(State(st): State<AppState>, m: Member) -> Result<Json<Workspa
         name,
         role: m.role,
     }))
+}
+
+#[derive(Deserialize)]
+struct Confirm {
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// Owners delete the workspace and everything in it (teams, tasks, runs, skills, runners, log).
+/// The body must carry the workspace's name, so it isn't done by a stray request.
+async fn delete_workspace(
+    State(st): State<AppState>,
+    m: Member,
+    Json(req): Json<Confirm>,
+) -> Result<StatusCode, ApiError> {
+    m.owner()?;
+    let mut tx = st.db.begin().await?;
+    let runners: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM runners WHERE workspace_id = $1")
+        .bind(m.workspace_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let n = sqlx::query("DELETE FROM workspaces WHERE id = $1 AND name = $2")
+        .bind(m.workspace_id)
+        .bind(req.name.trim())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "워크스페이스 이름이 맞지 않습니다",
+        ));
+    }
+    tx.commit().await?;
+    for r in runners {
+        st.hub.kick(r);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Delete your own account, after the password. Workspaces where you are the only member go with
+/// it; one where you are the only owner but others remain must get another owner first (409).
+/// What you did stays in the workspaces you leave, without your name; runners you paired go.
+async fn delete_account(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Json(req): Json<Confirm>,
+) -> Result<Response, ApiError> {
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user.id)
+        .fetch_one(&st.db)
+        .await?;
+    let key = user.id.to_string();
+    if !st.logins.attempt(&key) {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "비밀번호 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
+        ));
+    }
+    if !auth::verify_password(&req.password, Some(&hash)) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "비밀번호가 맞지 않습니다",
+        ));
+    }
+    st.logins.clear(&key);
+    let mut tx = st.db.begin().await?;
+    // workspaces where I am the last owner, locked so no one joins or leaves meanwhile
+    let sole: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT w.id, w.name, (SELECT count(*) FROM memberships x WHERE x.workspace_id = w.id AND x.user_id <> $1)
+         FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE m.user_id = $1 AND m.role = 'owner'
+           AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.workspace_id = w.id AND o.role = 'owner' AND o.user_id <> $1)
+         FOR UPDATE OF w",
+    )
+    .bind(user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let shared: Vec<&str> = sole
+        .iter()
+        .filter(|w| w.2 > 0)
+        .map(|w| w.1.as_str())
+        .collect();
+    if !shared.is_empty() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!(
+                "다른 멤버가 있는 워크스페이스의 마지막 소유자입니다: {}. 다른 사람을 소유자로 정하거나 워크스페이스를 지운 뒤 다시 하세요",
+                shared.join(", ")
+            ),
+        ));
+    }
+    let alone: Vec<Uuid> = sole.iter().map(|w| w.0).collect();
+    let runners: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM runners WHERE created_by = $1 OR workspace_id = ANY($2)",
+    )
+    .bind(user.id)
+    .bind(&alone)
+    .fetch_all(&mut *tx)
+    .await?;
+    crate::work::drop_runners(&mut tx, &runners).await?;
+    sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
+        .bind(&alone)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    for r in runners {
+        st.hub.kick(r);
+    }
+    Ok(with_cookie(auth::clear_cookie(), StatusCode::NO_CONTENT))
 }

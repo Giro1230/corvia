@@ -45,7 +45,7 @@ pub async fn record(
     let who = *actor.0.lock().unwrap();
     if let (true, Some((ws, user)), Some(route)) = (res.status().is_success(), who, path) {
         let (action, params) = describe(&method, route.as_str(), &real);
-        if READS.contains(&action.as_str()) {
+        if UNLOGGED.contains(&action.as_str()) {
             return res;
         }
         // a failed log write doesn't undo the change already made; it is reported
@@ -56,8 +56,9 @@ pub async fn record(
     res
 }
 
-/// POSTs that change nothing.
-const READS: &[&str] = &["POST /skills/import"]; // a preview; saving is `POST /skills`
+/// Not logged: a POST that changes nothing (the import preview; saving is `POST /skills`), and
+/// deleting the workspace, which takes its log with it.
+const UNLOGGED: &[&str] = &["POST /skills/import", "DELETE "];
 
 /// `POST /api/w/{workspace_id}/agents/{name}` + the real path → (`POST /agents/{name}`, {"name": ...}).
 fn describe(method: &Method, route: &str, real: &str) -> (String, serde_json::Value) {

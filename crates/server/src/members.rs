@@ -149,9 +149,10 @@ async fn remove(
             .bind(user)
             .fetch_all(&mut *tx)
             .await?;
+    crate::work::drop_runners(&mut tx, &runners).await?;
     tx.commit().await?;
     for r in runners {
-        crate::work::drop_runner(&st, r).await?;
+        st.hub.kick(r);
     }
     Ok(StatusCode::NO_CONTENT)
 }

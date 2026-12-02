@@ -97,17 +97,25 @@ async fn delete_runner(
             "러너를 찾을 수 없습니다",
         ));
     }
-    drop_runner(&st, runner_id).await?;
+    let mut tx = st.db.begin().await?;
+    drop_runners(&mut tx, &[runner_id]).await?;
+    tx.commit().await?;
+    st.hub.kick(runner_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Disconnect a runner, fail what it was running, forget it (its token stops working).
-pub(crate) async fn drop_runner(st: &AppState, runner_id: Uuid) -> Result<(), ApiError> {
-    st.hub.kick(runner_id);
-    hub::fail_running(&st.db, Some(runner_id), "runner removed").await?;
-    sqlx::query("DELETE FROM runners WHERE id = $1")
-        .bind(runner_id)
-        .execute(&st.db)
+/// Fail what these runners were running and forget them (their tokens stop working).
+/// The caller kicks their connections (`Hub::kick`) once the transaction is committed.
+pub(crate) async fn drop_runners(
+    tx: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<(), ApiError> {
+    for id in ids {
+        hub::fail_running(&mut *tx, Some(*id), "runner removed").await?;
+    }
+    sqlx::query("DELETE FROM runners WHERE id = ANY($1)")
+        .bind(ids)
+        .execute(&mut *tx)
         .await?;
     Ok(())
 }

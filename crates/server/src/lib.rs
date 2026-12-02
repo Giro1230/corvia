@@ -151,7 +151,8 @@ pub async fn prepare(db: &PgPool) -> Result<(), String> {
     templates::seed(db)
         .await
         .map_err(|e| format!("seed: {e}"))?;
-    hub::fail_running(db, None, "server restarted")
+    let mut c = db.acquire().await.map_err(|e| format!("runs: {e}"))?;
+    hub::fail_running(&mut c, None, "server restarted")
         .await
         .map_err(|e| format!("runs: {e}"))
 }

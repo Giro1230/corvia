@@ -124,21 +124,24 @@ pub async fn runner_ws(
             .chars()
             .take(64)
             .collect();
-        let (ws_id, by): (Uuid, Option<Uuid>) = sqlx::query_as(
-            "DELETE FROM pairing_codes WHERE code_hash = $1 AND expires_at > now() RETURNING workspace_id, created_by",
+        let token = auth::new_token();
+        // one statement: the code is used up, and the runner is added only while whoever made
+        // the code is still a member (removing them and pairing can't interleave)
+        sqlx::query_scalar::<_, Uuid>(
+            "WITH c AS (DELETE FROM pairing_codes WHERE code_hash = $1 AND expires_at > now()
+                        RETURNING workspace_id, created_by)
+             INSERT INTO runners (workspace_id, name, token_hash, created_by)
+             SELECT workspace_id, $2, $3, created_by FROM c
+             WHERE created_by IS NULL OR EXISTS (SELECT 1 FROM memberships m
+                   WHERE m.user_id = c.created_by AND m.workspace_id = c.workspace_id)
+             RETURNING id",
         )
         .bind(auth::token_hash(&normalize_code(code)))
+        .bind(name.trim())
+        .bind(auth::token_hash(&token))
         .fetch_optional(&st.db)
         .await?
         .ok_or_else(|| unauthorized("invalid or expired pairing code"))?;
-        let token = auth::new_token();
-        sqlx::query("INSERT INTO runners (workspace_id, name, token_hash, created_by) VALUES ($1, $2, $3, $4)")
-            .bind(ws_id)
-            .bind(name.trim())
-            .bind(auth::token_hash(&token))
-            .bind(by)
-            .execute(&st.db)
-            .await?;
         return Ok(ws.on_upgrade(move |mut socket| async move {
             let msg = serde_json::to_string(&ServerMsg::Paired { token }).unwrap();
             let _ = socket.send(Message::Text(msg.into())).await;
@@ -149,12 +152,16 @@ pub async fn runner_ws(
     let token = authz
         .strip_prefix("Bearer ")
         .ok_or_else(|| unauthorized("runner token required"))?;
-    let (runner_id, ws_id, name): (Uuid, Uuid, String) =
-        sqlx::query_as("SELECT id, workspace_id, name FROM runners WHERE token_hash = $1")
-            .bind(auth::token_hash(token))
-            .fetch_optional(&st.db)
-            .await?
-            .ok_or_else(|| unauthorized("unknown runner token"))?;
+    let (runner_id, ws_id, name): (Uuid, Uuid, String) = sqlx::query_as(
+        // a runner works only while whoever paired it is still a member
+        "SELECT id, workspace_id, name FROM runners r WHERE token_hash = $1
+             AND (created_by IS NULL OR EXISTS (SELECT 1 FROM memberships m
+                  WHERE m.user_id = r.created_by AND m.workspace_id = r.workspace_id))",
+    )
+    .bind(auth::token_hash(token))
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or_else(|| unauthorized("unknown runner token"))?;
     Ok(ws.on_upgrade(move |socket| async move {
         if let Err(e) = serve(st, runner_id, ws_id, name, socket).await {
             eprintln!("runner {runner_id}: {e}");
@@ -209,9 +216,13 @@ async fn serve(
         .await
         .map_err(db_err)?;
     // A runner that (re)connects has dropped whatever it was running before.
-    fail_running(&st.db, Some(runner_id), "runner reconnected")
-        .await
-        .map_err(db_err)?;
+    fail_running(
+        &mut *st.db.acquire().await.map_err(db_err)?,
+        Some(runner_id),
+        "runner reconnected",
+    )
+    .await
+    .map_err(db_err)?;
 
     let (tx, mut rx) = mpsc::unbounded_channel::<ServerMsg>();
     let conn_id = Uuid::new_v4();
@@ -273,7 +284,9 @@ async fn serve(
     };
     writer.abort();
     if st.hub.remove_if(runner_id, conn_id) {
-        let _ = fail_running(&st.db, Some(runner_id), "runner disconnected").await;
+        if let Ok(mut c) = st.db.acquire().await {
+            let _ = fail_running(&mut c, Some(runner_id), "runner disconnected").await;
+        }
         let _ = sqlx::query("UPDATE runners SET last_seen_at = now() WHERE id = $1")
             .bind(runner_id)
             .execute(&st.db)
@@ -284,7 +297,7 @@ async fn serve(
 
 /// Fails running runs (of one runner, or all) and their running steps.
 pub async fn fail_running(
-    db: &PgPool,
+    db: &mut sqlx::PgConnection,
     runner_id: Option<Uuid>,
     why: &str,
 ) -> Result<(), sqlx::Error> {
@@ -298,7 +311,7 @@ pub async fn fail_running(
     )
     .bind(runner_id)
     .bind(why)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     // An interrupted merge/discard goes back to review so it can be retried.
     sqlx::query(
@@ -307,7 +320,7 @@ pub async fn fail_running(
     )
     .bind(runner_id)
     .bind(why)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     Ok(())
 }
