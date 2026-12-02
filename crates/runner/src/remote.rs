@@ -386,7 +386,11 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
         skills.into_iter().map(|s| (s.name, s.path)).collect();
 
     // Jobs (runs and applies) execute one at a time; dropping the worker (disconnect) kills the running CLI.
-    // ponytail: a run cut off by a disconnect leaves its worktree under ~/.local/share/crew/worktrees.
+    // Nothing runs yet on this connection: clear worktrees of runs a past disconnect cut off.
+    let swept = crate::git::sweep(cfg.projects.values()).await;
+    if swept > 0 {
+        println!("  removed {swept} worktree(s) left by interrupted runs");
+    }
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<RunnerMsg>();
     let (job_tx, mut job_rx) = mpsc::unbounded_channel::<ServerMsg>();
     let local = Local {

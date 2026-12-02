@@ -116,11 +116,15 @@ pub async fn prepare(repo: &Path, run_id: &str) -> Result<Worktree, String> {
     .await?;
     let dir = worktrees_root().join(run_id);
     let branch = branch_name(run_id);
+    // locked with this process's id: `sweep` in another runner process leaves it alone while we live
     git(
         repo,
         &[
             "worktree",
             "add",
+            "--lock",
+            "--reason",
+            &lock_reason(),
             "-b",
             &branch,
             &dir.display().to_string(),
@@ -187,6 +191,58 @@ pub async fn abandon(repo: &Path, wt: &Worktree) {
     let _ = git(repo, &["branch", "-D", &wt.branch]).await;
 }
 
+fn lock_reason() -> String {
+    format!("crew-runner {}", std::process::id())
+}
+
+/// Removes worktrees of runs that were cut off (the connection dropped or the runner stopped
+/// mid-run), with their branches, in each registered repo. Call when this runner runs nothing.
+/// A worktree locked by another live runner process is left alone. Returns how many went.
+// ponytail: folders of repos no longer registered stay; nothing points at them but their name.
+pub async fn sweep<'a>(repos: impl IntoIterator<Item = &'a PathBuf>) -> usize {
+    sweep_in(&worktrees_root(), repos).await
+}
+
+async fn sweep_in<'a>(root: &Path, repos: impl IntoIterator<Item = &'a PathBuf>) -> usize {
+    let root = root.canonicalize().unwrap_or(root.to_path_buf()); // git prints real paths
+    let me = std::process::id().to_string();
+    let mut n = 0;
+    for repo in repos {
+        let Ok(list) = git(repo, &["worktree", "list", "--porcelain"]).await else {
+            continue;
+        };
+        for block in list.split("\n\n") {
+            let field = |k: &str| block.lines().find_map(|l| l.strip_prefix(k));
+            let Some(dir) = field("worktree ").map(PathBuf::from) else {
+                continue;
+            };
+            let Some(id) = dir.strip_prefix(&root).ok().and_then(|p| p.to_str()) else {
+                continue; // not one of ours
+            };
+            if !valid_run_id(id) {
+                continue;
+            }
+            let owner = field("locked crew-runner ").map(str::trim);
+            if let Some(pid) = owner.filter(|p| *p != me && p.chars().all(|c| c.is_ascii_digit())) {
+                let alive = exec::run("ps", &["-p".into(), pid.into()], GIT_TIMEOUT, None).await;
+                if alive.is_ok() {
+                    continue; // another runner is using it
+                }
+            }
+            let wt = Worktree {
+                dir: dir.clone(),
+                git_dir: PathBuf::new(),
+                branch: branch_name(id),
+                base_branch: String::new(),
+                base_commit: String::new(),
+            };
+            abandon(repo, &wt).await;
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Removes the worktree. Falls back to deleting the folder (a path the runner chose) and
 /// pruning, because `git worktree remove` refuses when an agent rewrote the `.git` file.
 async fn remove(repo: &Path, wt: &Worktree) {
@@ -196,6 +252,7 @@ async fn remove(repo: &Path, wt: &Worktree) {
             "worktree",
             "remove",
             "--force",
+            "--force", // twice: also when locked
             &wt.dir.display().to_string(),
         ],
     )
@@ -203,6 +260,22 @@ async fn remove(repo: &Path, wt: &Worktree) {
     .is_err()
     {
         let _ = std::fs::remove_dir_all(&wt.dir);
+        // prune skips locked entries, so unlock first
+        if let Some(name) = wt.dir.file_name().and_then(|n| n.to_str()) {
+            let admin = git(
+                repo,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .await;
+            if let Ok(common) = admin {
+                let _ = std::fs::remove_file(
+                    PathBuf::from(common)
+                        .join("worktrees")
+                        .join(name)
+                        .join("locked"),
+                );
+            }
+        }
         let _ = git(repo, &["worktree", "prune"]).await;
     }
 }
@@ -389,6 +462,58 @@ mod tests {
         assert!(!repo.join("c.txt").exists());
 
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+
+    #[tokio::test]
+    async fn sweep_removes_cut_off_runs_only() {
+        let base = std::env::temp_dir().join(format!("crew-sweep-{}", std::process::id()));
+        let (repo, root) = (base.join("repo"), base.join("worktrees"));
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        sh(&repo, "git init -q -b main && echo a > a.txt && git add . && git -c user.name=t -c user.email=t@t commit -qm init").await;
+        let repo = repo_root(&repo).await.unwrap();
+        let mut sleeper = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        // a run cut off in a dead process, one going on in a live runner, and a worktree that isn't ours
+        let (dead, live) = (rid(20), rid(21));
+        for (id, pid) in [(&dead, 999_999), (&live, sleeper.id())] {
+            let dir = root.join(id).display().to_string();
+            let reason = format!("crew-runner {pid}");
+            git(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "--lock",
+                    "--reason",
+                    &reason,
+                    "-b",
+                    &branch_name(id),
+                    &dir,
+                    "HEAD",
+                ],
+            )
+            .await
+            .unwrap();
+        }
+        let other = base.join("mine").display().to_string();
+        git(&repo, &["worktree", "add", "-b", "mine", &other, "HEAD"])
+            .await
+            .unwrap();
+
+        assert_eq!(sweep_in(&root, [&repo]).await, 1);
+        assert!(
+            !root.join(&dead).exists() && root.join(&live).exists() && base.join("mine").exists()
+        );
+        let branches = git(&repo, &["branch", "--list", "crew/*"]).await.unwrap();
+        assert!(!branches.contains(&branch_name(&dead)) && branches.contains(&branch_name(&live)));
+
+        sleeper.kill().unwrap();
+        sleeper.wait().unwrap();
+        assert_eq!(sweep_in(&root, [&repo]).await, 1); // that runner is gone now
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
