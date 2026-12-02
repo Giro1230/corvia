@@ -119,7 +119,7 @@ struct LoginReq {
     password: String,
 }
 
-/// Five wrong passwords for one email lock that email out for 15 minutes (`Throttle`), so a
+/// Five tries for one email within 15 minutes, then that email is locked out until they pass (`Throttle`), so a
 /// password can't be guessed by trying many. Counted per email, not per IP: behind a proxy every
 /// request has the proxy's address, and a forwarded-for header can be made up.
 async fn login(
@@ -127,7 +127,16 @@ async fn login(
     Json(req): Json<LoginReq>,
 ) -> Result<Response, ApiError> {
     let email = req.email.trim().to_lowercase();
-    if st.logins.blocked(&email) {
+    let wrong = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "이메일 또는 비밀번호가 맞지 않습니다",
+        )
+    };
+    if email.len() > 254 {
+        return Err(wrong()); // no address is that long; don't keep it as a key
+    }
+    if !st.logins.attempt(&email) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
@@ -139,11 +148,7 @@ async fn login(
             .fetch_optional(&st.db)
             .await?;
     if !auth::verify_password(&req.password, row.as_ref().map(|r| r.1.as_str())) {
-        st.logins.fail(&email);
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "이메일 또는 비밀번호가 맞지 않습니다",
-        ));
+        return Err(wrong());
     }
     st.logins.clear(&email);
     Ok(with_cookie(

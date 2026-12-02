@@ -38,8 +38,8 @@ pub struct AppState {
     pub logins: std::sync::Arc<Throttle>,
 }
 
-/// Counts failures per key: `MAX` within `WINDOW` (from the first failure) shuts the key out
-/// until the window ends. A success clears it.
+/// Login attempts per key: `MAX` within `WINDOW` (from the first) shuts the key out until the
+/// window ends; a success clears it. Holds at most `CAP` keys, dropping the oldest when full.
 // ponytail: in memory, one server process; a restart forgets it. Move to the DB with several processes.
 #[derive(Default)]
 pub struct Throttle(std::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>);
@@ -47,22 +47,54 @@ pub struct Throttle(std::sync::Mutex<std::collections::HashMap<String, (u32, std
 impl Throttle {
     pub const MAX: u32 = 5;
     pub const WINDOW: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+    const CAP: usize = 10_000;
 
-    pub fn blocked(&self, key: &str) -> bool {
+    /// Takes one attempt for `key`, or false when they are used up. Taken before the password
+    /// is checked and under one lock, so requests sent in parallel can't get past `MAX`.
+    pub fn attempt(&self, key: &str) -> bool {
+        let now = std::time::Instant::now();
         let mut m = self.0.lock().unwrap();
-        m.retain(|_, (_, since)| since.elapsed() < Self::WINDOW); // forget old windows
-        m.get(key).is_some_and(|(n, _)| *n >= Self::MAX)
-    }
-
-    pub fn fail(&self, key: &str) {
-        let mut m = self.0.lock().unwrap();
-        m.entry(key.to_string())
-            .or_insert((0, std::time::Instant::now()))
-            .0 += 1;
+        if m.len() >= Self::CAP && !m.contains_key(key) {
+            m.retain(|_, (_, since)| since.elapsed() < Self::WINDOW);
+            if m.len() >= Self::CAP {
+                let oldest = m
+                    .iter()
+                    .min_by_key(|(_, (_, since))| *since)
+                    .map(|(k, _)| k.clone());
+                m.remove(&oldest.unwrap());
+            }
+        }
+        let e = m.entry(key.to_string()).or_insert((0, now));
+        if e.1.elapsed() >= Self::WINDOW {
+            *e = (0, now);
+        }
+        if e.0 >= Self::MAX {
+            return false;
+        }
+        e.0 += 1;
+        true
     }
 
     pub fn clear(&self, key: &str) {
         self.0.lock().unwrap().remove(key);
+    }
+}
+
+#[cfg(test)]
+mod throttle_tests {
+    use super::Throttle;
+
+    #[test]
+    fn attempts_and_cap() {
+        let t = Throttle::default();
+        assert!((0..Throttle::MAX).all(|_| t.attempt("a")));
+        assert!(!t.attempt("a") && t.attempt("b"));
+        t.clear("a");
+        assert!(t.attempt("a"));
+        for i in 0..Throttle::CAP {
+            t.attempt(&i.to_string());
+        }
+        assert!(t.0.lock().unwrap().len() <= Throttle::CAP);
     }
 }
 
