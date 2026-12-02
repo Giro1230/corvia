@@ -36,7 +36,7 @@ Row 4: a small waste bin; a whiteboard on legs with blank board; an office print
 ## O02 벽 · 바닥 — 4 × 4, 1024 × 1024
 
 ```
-A sprite sheet of square tiles for a top-down office, 4 columns by 4 rows, each tile filling its whole cell edge to edge so it repeats seamlessly:
+A sprite sheet of square tiles for a top-down office, 4 columns by 4 rows, each tile filling its whole cell edge to edge so it repeats seamlessly. Very low resolution: each tile is only 32 by 32 big square pixels, so every pixel is clearly visible as a large block and planks are at most 4 pixels thick. No soft glow, no gradients, no light spilling onto the wall:
 Row 1: dark walnut wooden floor planks; a second variation of the same floor; dark slate-blue carpet; a second variation of the same carpet.
 Row 2: a plain slate-blue office wall section seen from the front; a second variation of the wall; the wall with a window showing a rainy night city with a few lit windows far away; a second window variation with rain streaks.
 Row 3: a wall corner; a closed wooden door in the wall; a square wall pillar; a round wall clock on the wall.

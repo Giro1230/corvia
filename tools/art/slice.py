@@ -69,8 +69,15 @@ def main(sheet, path):
     cols, rows, out, names, kind, scaling = SHEETS[sheet]
     w, h, px = read_png(path)
     cw, ch = w / cols, h / rows
-    opaque = [[not background(*p) for p in row] for row in px]
-    owner = objects(opaque, w, h, cols, rows, cw, ch)
+    if scaling == "tile":
+        # tiles fill their cell edge to edge with no background: take the whole cell,
+        # minus a thin border where the generator may draw grid lines
+        m = max(2, cw / 100)
+        inside = lambda v, c: m <= v % c < c - m
+        owner = [[int(y // ch) * cols + int(x // cw) if inside(x, cw) and inside(y, ch) else -1 for x in range(w)] for y in range(h)]
+    else:
+        opaque = [[not background(*p) for p in row] for row in px]
+        owner = objects(opaque, w, h, cols, rows, cw, ch)
 
     boxes = [[w, h, 0, 0] for _ in names]  # each cell's drawing, in source px
     for y in range(h):
@@ -86,7 +93,9 @@ def main(sheet, path):
     # per cell: (source px per art px, centre x, bottom y), the centre and bottom relative to the cell corner
     corner = [((i % cols) * cw, (i // cols) * ch) for i in range(len(names))]
     local = [b and (b[0] - corner[i][0], b[1] - corner[i][1], b[2] - corner[i][0], b[3] - corner[i][1]) for i, b in enumerate(boxes)]
-    if isinstance(scaling, dict):
+    if scaling == "tile":
+        fit = [(cw / out, cw / 2, ch)] * len(names)
+    elif isinstance(scaling, dict):
         # scene items drawn to fill their cells: each gets its real width in art px
         fit = []
         for i, (name, b) in enumerate(zip(names, local)):
@@ -135,7 +144,7 @@ def main(sheet, path):
                             if 0 <= x < w and 0 <= y < h and owner[y][x] == i:
                                 votes[nearest(px[y][x][:3])] += 1
                     total = sum(votes.values())
-                    if total * 2 < n:
+                    if not total or (total * 2 < n and scaling != "tile"):  # tiles: corners lose samples to the skipped border
                         continue
                     if votes[OUTLINE] * 3 >= n:  # thin dark lines (outlines, eyes) survive the shrink
                         img[ay][ax] = OUTLINE + (255,)
@@ -143,7 +152,7 @@ def main(sheet, path):
                         img[ay][ax] = votes.most_common(1)[0][0] + (255,)
         rows_used = [y for y, r in enumerate(img) if any(p[3] for p in r)]
         heights[name] = len(rows_used) and rows_used[-1] - rows_used[0] + 1
-        if any(img[0][x][3] or img[x][0][3] or img[x][-1][3] for x in range(out)):  # the bottom is the baseline
+        if scaling != "tile" and any(img[0][x][3] or img[x][0][3] or img[x][-1][3] for x in range(out)):  # the bottom is the baseline
             clipped.append(name)
         write_png(CELLS / sheet / f"{name}.png", out, out, img)
         cells.append(img)

@@ -24,8 +24,8 @@ SCENE = [
     "f2c66d", "f8dc9a",  # lamp
     "7dd3b0",  # mint
     "2f5e47", "4f8f6a",  # green
-    "efe7d8",  # cream
-    "f1c7a0", "d39a6f", "8d5b3e",  # skin
+    "efe7d8", "d4c6ae",  # cream, and its shade (plastic, clock faces)
+    # no skin: only characters have it, and warm cream (clock faces, paper) would speckle into it
     "203040",  # screen: code repaints it with the CLI colour when the owner works
 ]
 # characters are drawn grey and recoloured in the browser, so their sheets keep a grey ramp
@@ -57,6 +57,7 @@ def _char_act(c):
 # how to scale: None = the drawings of all cells together fit the cell;
 #   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
 #   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there;
+#   "tile" = each whole cell, edge to edge, becomes one tile;
 #   {name: width} = each item is scaled on its own to that many px wide ("*" for the rest)
 SHEETS = {
     "o01": (5, 4, 48, [
@@ -75,7 +76,7 @@ SHEETS = {
         "wall.0", "wall.1", "window.0", "window.1",
         "wall.corner", "door", "pillar", "clock",
         "wall.lamp", "baseboard", "vent", "poster",
-    ], "scene", None),
+    ], "scene", "tile"),
     "o03": (4, 4, 48, [
         "sofa", "armchair", "coffee.table", "counter.coffee",
         "counter", "fridge", "rug", "floor.lamp",

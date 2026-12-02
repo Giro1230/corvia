@@ -63,12 +63,20 @@ def main():
         walk, act = h(tmp / "cells/c1-walk/c1.walk.down.0.png"), h(tmp / "cells/c1-act/c1.type.back.0.png")
         assert walk == 32 and act == 32, (walk, act)
 
+        # o02 tiles: the whole cell, edge to edge, even with dark grid lines between cells
+        W = 4 * 320
+        tiles = [[(11, 15, 19, 255) if x % 320 < 2 or y % 320 < 2 else (122, 82, 54, 255) for x in range(W)] for y in range(W)]
+        common.write_png(tmp / "o02.png", W, W, tiles)
+        slicer.main("o02", tmp / "o02.png")
+        floor = common.read_png(tmp / "cells/o02/floor.wood.0.png")[2]
+        assert all(p == common.rgb("7a5236") + (255,) for r in floor for p in r), "solid 32×32 wood, no grid line"
+
         pack.main()
         import json
 
         spots = json.loads((tmp / "atlas/atlas.json").read_text())
         assert spots["desk"][2:] == [48, 48] and spots["c1.walk.down.0"][2:] == [40, 40]
-        assert len(spots) == 20 + 16 + 16
+        assert len(spots) == 20 + 16 + 16 + 16
     print("ok")
 
 
