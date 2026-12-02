@@ -56,8 +56,8 @@ Row 4: a wall-mounted TV switched off; a low shelf with books; an umbrella stand
 ## I01 아이콘 — 4 × 4, 1024 × 1024
 
 ```
-A sprite sheet of tiny pixel-art icons (each about 12 by 12 pixels of art), 4 columns by 4 rows:
-Row 1: a single sheet of paper; a speech bubble tail pointing down; a thought cloud; an open book.
+A sprite sheet of tiny pixel-art icons (each about 20 by 20 pixels of art), 4 columns by 4 rows:
+Row 1: a single sheet of paper; a small empty speech bubble; a thought cloud; an open book.
 Row 2: a pencil; a play triangle; a green check mark; a red cross.
 Row 3: an hourglass; an exclamation mark in a triangle; a coffee cup with steam; the letters zzz as a sleep symbol drawn as shapes.
 Row 4: a star; a heart; a small check in a circle; leave this cell empty.

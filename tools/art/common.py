@@ -23,6 +23,7 @@ SCENE = [
     "5b6b78", "8a98a5",  # metal
     "f2c66d", "f8dc9a",  # lamp
     "7dd3b0",  # mint
+    "bf3a34",  # red: reject, heart
     "2f5e47", "4f8f6a",  # green
     "efe7d8", "d4c6ae",  # cream, and its shade (plastic, clock faces)
     # no skin: only characters have it, and warm cream (clock faces, paper) would speckle into it
@@ -82,13 +83,18 @@ SHEETS = {
         "counter", "fridge", "rug", "floor.lamp",
         "plant.tall", "vending", "beanbag", "side.table",
         "tv", "shelf.low", "umbrella.stand", "magazines",
-    ], "scene", None),
-    "i01": (4, 4, 16, [
-        "paper", "bubble.tail", "think", "read",
+    ], "scene", {
+        "sofa": 44, "armchair": 26, "coffee.table": 30, "counter.coffee": 40,
+        "counter": 40, "fridge": 22, "rug": 46, "floor.lamp": 14,
+        "plant.tall": 24, "vending": 26, "beanbag": 22, "side.table": 14,
+        "tv": 34, "shelf.low": 30, "umbrella.stand": 10, "magazines": 12,
+    }),
+    "i01": (4, 4, 20, [
+        "paper", "bubble", "think", "read",
         "edit", "run", "pass", "reject",
         "waiting", "error", "coffee", "zzz",
         "star", "heart", "check", "blank",
-    ], "scene", None),
+    ], "scene", 19),  # one scale for all icons; 20px is the size the generator draws them at
 }
 for _c in ("c1", "c2", "c3", "c4"):
     SHEETS[f"{_c}-walk"] = (4, 4, 40, _char_walk(_c), "character", 32)
