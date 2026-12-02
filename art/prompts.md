@@ -26,6 +26,22 @@ Layout: a sprite sheet on a flat solid magenta background (#FF00FF) everywhere, 
 Pixel grid: low-resolution pixel art on one coarse grid (given above), shown enlarged. Every pixel in the whole image is the same size square block, in every cell. Small things are drawn with few pixels, never with smaller pixels. Items are not stretched to fill their cells: each has its real size.
 ```
 
+## B01 배경 — 1536 × 1024
+
+방 전체를 한 장으로 생성한다 (가구 · 벽 · 바닥 시트 o01 · o02 · o03 대신, 2026-12-02). 따로 그린 물건은 크기가 서로 맞지 않아서, 한 장면 안에 같이 그려야 크기 · 시점 · 빛이 맞는다. 공통 문구의 Layout 줄은 붙이지 않는다 (마젠타 배경 · 칸이 없다). 받은 그림에서 책상 자리 · 모니터 화면 · 스탠드 · 걷는 길 좌표는 Claude가 그림을 보고 `web/public/office/room.json`에 적는다.
+
+```
+A complete pixel-art background of one office room at night, seen from a 3/4 top-down view (camera about 45 degrees above, looking at the back wall), with no people in it.
+Pixel grid: the whole image is 384 by 256 pixels, enlarged 4 times with sharp square pixels; every pixel is the same size everywhere. A standing person in this room would be 32 pixels tall: draw every object at its real size next to such a person (a desk about 44 pixels wide, a monitor about 16, a mug about 4).
+Room: the back wall runs along the top (about 48 pixels tall) with a long band of windows showing a rainy night city with a few lit windows, plus a round wall clock and one framed abstract picture over the lounge. No side walls; the floor fills the rest of the image to the edges.
+Left two thirds: dark walnut plank floor with 8 identical office desks in 2 rows of 4, evenly spaced, all facing the back wall. On each desk, seen from the front: a computer monitor whose screen faces the viewer, a plain flat dark screen (#203040) with nothing on it; a keyboard; a small desk lamp switched off; and one small thing (a mug, papers or a small plant). An empty office chair stands in front of each desk on the viewer's side, its back towards the viewer. Leave a clear open walkway, about one person wide, in front of each row of desks, and a clear aisle running top to bottom between the desks and the lounge.
+Behind the desks, near the back wall in the middle of the desk area: a small round planning table with one empty chair behind it, facing the viewer.
+Right third: dark slate-blue carpet; a lounge with a two-seat sofa against the back wall facing the viewer, a low coffee table on a rug in front of it, a floor lamp switched on beside the sofa, a kitchen counter with an espresso machine and a fridge along the back wall, and lower down an armchair, a bean bag, a drinks vending machine with no text, and a tall potted plant. Leave open floor in the middle of the lounge.
+Light: dark and calm, lit only by the city glow through the windows, the floor lamp and the vending machine; the desk lamps are off.
+No people, no animals, no text, no letters, no numbers, no logos, no watermark, no border, no UI.
+Style: 16-bit pixel art, crisp square pixels with no anti-aliasing and no blur, 1-pixel dark outline (#0b0f13), light from the upper left, limited palette: dark slate-blue shadows (#141b22, #1f2a33, #2c3a45), walnut wood (#5a3b27, #7a5236, #9c6b45), warm amber lamp light (#f2c66d, #f8dc9a), cream paper (#efe7d8), plant green (#2f5e47, #4f8f6a).
+```
+
 ## O01 가구 — 5 × 4, 1280 × 1024
 
 ```
