@@ -39,7 +39,7 @@ pub struct AppState {
 }
 
 /// Login attempts per key: `MAX` within `WINDOW` (from the first) shuts the key out until the
-/// window ends; a success clears it. Holds at most `CAP` keys, dropping the oldest when full.
+/// window ends; a success clears it. Holds at most `CAP` keys (see `attempt`).
 // ponytail: in memory, one server process; a restart forgets it. Move to the DB with several processes.
 #[derive(Default)]
 pub struct Throttle(std::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>);
@@ -57,11 +57,17 @@ impl Throttle {
         if m.len() >= Self::CAP && !m.contains_key(key) {
             m.retain(|_, (_, since)| since.elapsed() < Self::WINDOW);
             if m.len() >= Self::CAP {
-                let oldest = m
+                // make room by dropping the key with the fewest attempts, never a locked one:
+                // filling the map must not reset someone's lockout. All locked → refuse the newcomer.
+                let (k, n) = m
                     .iter()
-                    .min_by_key(|(_, (_, since))| *since)
-                    .map(|(k, _)| k.clone());
-                m.remove(&oldest.unwrap());
+                    .min_by_key(|(_, (n, _))| *n)
+                    .map(|(k, (n, _))| (k.clone(), *n))
+                    .unwrap();
+                if n >= Self::MAX {
+                    return false;
+                }
+                m.remove(&k);
             }
         }
         let e = m.entry(key.to_string()).or_insert((0, now));
@@ -91,10 +97,15 @@ mod throttle_tests {
         assert!(!t.attempt("a") && t.attempt("b"));
         t.clear("a");
         assert!(t.attempt("a"));
+        // a full map never drops a locked key
+        for _ in 1..Throttle::MAX {
+            t.attempt("a");
+        }
         for i in 0..Throttle::CAP {
             t.attempt(&i.to_string());
         }
         assert!(t.0.lock().unwrap().len() <= Throttle::CAP);
+        assert!(!t.attempt("a"));
     }
 }
 
