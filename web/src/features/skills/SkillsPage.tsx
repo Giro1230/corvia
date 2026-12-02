@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Download, Link2, Plus } from 'lucide-react'
+import { ArrowLeft, BookOpen, Download, FolderSearch, Link2, Plus, Search, Star } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspace } from '@/app/workspace'
@@ -224,17 +224,24 @@ function Import() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const fetchPreview = async (e: FormEvent) => {
-    e.preventDefault()
+  const load = async (address: string) => {
     setError('')
     setBusy(true)
     try {
-      setPreview(await api<Draft>('POST', `${base}/skills/import`, { url }))
+      setPreview(await api<Draft>('POST', `${base}/skills/import`, { url: address }))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
+  }
+  const fetchPreview = (e: FormEvent) => {
+    e.preventDefault()
+    load(url)
+  }
+  const pick = (address: string) => {
+    setUrl(address)
+    load(address)
   }
 
   return (
@@ -263,8 +270,115 @@ function Import() {
           {busy ? '가져오는 중…' : '미리보기'}
         </Button>
       </form>
+      <GitHubSearch onPick={pick} busy={busy} />
       {error && <Callout tone="error">{error}</Callout>}
       {preview && <SkillEditor key={preview.source ?? ''} initial={preview} />}
     </Page>
+  )
+}
+
+type Hit = { repo: string; path?: string; url?: string; description: string | null; stars?: number }
+
+/** Finds skills on GitHub through the server: SKILL.md files when the server has a GitHub token,
+ *  otherwise repositories, whose SKILL.md files are listed on request. Picking one previews it. */
+function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: boolean }) {
+  const { base } = useWorkspace()
+  const [q, setQ] = useState('')
+  const [result, setResult] = useState<{ files: boolean; hits: Hit[] }>()
+  const [inside, setInside] = useState<{ repo: string; files: Hit[] }>()
+  const [error, setError] = useState('')
+  const [searching, setSearching] = useState(false)
+
+  const call = async <T,>(path: string, then: (r: T) => void) => {
+    setError('')
+    setSearching(true)
+    try {
+      then(await api<T>('GET', path))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSearching(false)
+    }
+  }
+  const search = (e: FormEvent) => {
+    e.preventDefault()
+    setInside(undefined)
+    call<{ files: boolean; hits: Hit[] }>(`${base}/skills/search?q=${encodeURIComponent(q)}`, setResult)
+  }
+  const open = (repo: string) =>
+    call<Hit[]>(`${base}/skills/search/files?repo=${encodeURIComponent(repo)}`, (files) => setInside({ repo, files }))
+
+  const fileRow = (h: Hit) => (
+    <li key={h.url} className="flex items-center gap-3 px-4 py-2.5">
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate">{h.path}</span>
+        <span className="truncate text-xs text-muted-foreground">{h.repo}</span>
+      </span>
+      <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => onPick(h.url!)}>
+        미리보기
+      </Button>
+    </li>
+  )
+
+  return (
+    <section aria-labelledby="gh-search-h" className="grid gap-3">
+      <h2 id="gh-search-h" className="font-medium">
+        GitHub에서 찾기
+      </h2>
+      <form onSubmit={search} className="flex gap-2" role="search">
+        <Label htmlFor="gh-q" className="sr-only">
+          찾을 스킬
+        </Label>
+        <Input id="gh-q" required maxLength={100} value={q} placeholder="예: tdd, code review, pdf" onChange={(e) => setQ(e.target.value)} />
+        <Button type="submit" variant="outline" disabled={searching}>
+          <Search /> {searching ? '찾는 중…' : '찾기'}
+        </Button>
+      </form>
+      {error && <Callout tone="error">{error}</Callout>}
+      {result && !result.files && !inside && (
+        <p className="text-xs text-muted-foreground">
+          저장소를 찾았습니다. 저장소를 열면 안의 SKILL.md를 보여줍니다. 서버에 <code>CREW_GITHUB_TOKEN</code>을 설정하면 SKILL.md 파일을 바로 찾습니다.
+        </p>
+      )}
+      {result && result.hits.length === 0 && <Callout>찾은 것이 없습니다.</Callout>}
+      {inside ? (
+        <div className="grid gap-2">
+          <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setInside(undefined)}>
+            <ArrowLeft /> {inside.repo}
+          </Button>
+          {inside.files.length === 0 ? (
+            <Callout>이 저장소에는 SKILL.md가 없습니다.</Callout>
+          ) : (
+            <ul className="divide-y rounded-xl border bg-card">{inside.files.map(fileRow)}</ul>
+          )}
+        </div>
+      ) : (
+        result &&
+        result.hits.length > 0 && (
+          <ul className="divide-y rounded-xl border bg-card">
+            {result.files
+              ? result.hits.map(fileRow)
+              : result.hits.map((h) => (
+                  <li key={h.repo} className="flex items-center gap-3 px-4 py-2.5">
+                    <span className="grid min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{h.repo}</span>
+                        {h.stars !== undefined && (
+                          <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
+                            <Star className="size-3" aria-label="별" /> {h.stars}
+                          </span>
+                        )}
+                      </span>
+                      {h.description && <span className="truncate text-xs text-muted-foreground">{h.description}</span>}
+                    </span>
+                    <Button type="button" size="xs" variant="outline" disabled={searching} onClick={() => open(h.repo)}>
+                      <FolderSearch /> 열기
+                    </Button>
+                  </li>
+                ))}
+          </ul>
+        )
+      )}
+    </section>
   )
 }

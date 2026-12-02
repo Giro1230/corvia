@@ -2,7 +2,7 @@
 //! so every runner can use them. Installed skills are what runners reported (read-only).
 use crate::{agents::slug_ok, auth::Member, ApiError, AppState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -17,6 +17,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/w/{workspace_id}/skills", get(list).post(create))
         .route("/w/{workspace_id}/skills/import", post(import))
+        .route("/w/{workspace_id}/skills/search", get(search))
+        .route("/w/{workspace_id}/skills/search/files", get(repo_files))
         .route(
             "/w/{workspace_id}/skills/{name}",
             get(one).put(update).delete(remove),
@@ -316,6 +318,209 @@ async fn import(_m: Member, Json(req): Json<ImportReq>) -> Result<Json<Preview>,
     }))
 }
 
+/// A search result: a SKILL.md file (`path`, `url` to import), or, without a token, a repository
+/// to look inside (`repo_files`).
+#[derive(Serialize, Debug, PartialEq)]
+struct Hit {
+    repo: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stars: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct SearchQ {
+    q: String,
+}
+
+#[derive(Deserialize)]
+struct RepoQ {
+    repo: String,
+}
+
+/// `owner/name` as GitHub allows it; it becomes part of an api.github.com path.
+fn repo_ok(repo: &str) -> bool {
+    let parts: Vec<&str> = repo.split('/').collect();
+    parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.len() <= 100
+                && *p != "."
+                && *p != ".."
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        })
+}
+
+/// GET from api.github.com only (the path is ours; user text goes in query values).
+/// `CREW_GITHUB_TOKEN`, when the server has it, lifts the request limits and allows code search.
+async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
+    let bad = |m: String| ApiError(StatusCode::BAD_GATEWAY, m);
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .user_agent("crew")
+        .build()
+        .map_err(|e| bad(e.to_string()))?;
+    let query: Vec<String> = query
+        .iter()
+        .map(|(k, v)| format!("{k}={}", encode(v)))
+        .collect();
+    let mut req = client
+        .get(format!("https://api.github.com{path}?{}", query.join("&")))
+        .header("Accept", "application/vnd.github+json");
+    if let Some(t) = token() {
+        req = req.bearer_auth(t);
+    }
+    let mut res = req
+        .send()
+        .await
+        .map_err(|e| bad(format!("GitHub 연결 실패: {e}")))?;
+    match res.status().as_u16() {
+        200 => {}
+        403 | 429 => {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "GitHub 요청 한도에 걸렸습니다. 잠시 뒤에 다시 하거나, 서버에 CREW_GITHUB_TOKEN을 설정하세요",
+            ))
+        }
+        404 => return Err(ApiError::new(StatusCode::NOT_FOUND, "GitHub에서 찾을 수 없습니다")),
+        s => return Err(bad(format!("GitHub 응답 HTTP {s}"))),
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| bad(e.to_string()))? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > 5_000_000 {
+            return Err(bad("GitHub 응답이 너무 큽니다".into()));
+        }
+    }
+    serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))
+}
+
+/// Percent-encodes a query value: everything but unreserved characters.
+fn encode(v: &str) -> String {
+    v.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn token() -> Option<String> {
+    std::env::var("CREW_GITHUB_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty())
+}
+
+/// Search GitHub for skills: SKILL.md files when the server has a token (code search needs
+/// one), otherwise repositories.
+async fn search(_m: Member, Query(q): Query<SearchQ>) -> Result<Json<Value>, ApiError> {
+    let q = q.q.trim();
+    if q.is_empty() || q.chars().count() > 100 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "검색어는 1~100자"));
+    }
+    let code = token().is_some();
+    let hits = if code {
+        let v = github(
+            "/search/code",
+            &[("q", &format!("{q} filename:SKILL.md")), ("per_page", "20")],
+        )
+        .await?;
+        code_hits(&v)
+    } else {
+        let v = github(
+            "/search/repositories",
+            &[
+                ("q", &format!("{q} skills")),
+                ("sort", "stars"),
+                ("per_page", "10"),
+            ],
+        )
+        .await?;
+        repo_hits(&v)
+    };
+    Ok(Json(serde_json::json!({ "files": code, "hits": hits })))
+}
+
+/// The SKILL.md files in a repository (its default branch).
+async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>, ApiError> {
+    if !repo_ok(&q.repo) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "저장소는 owner/name 형식",
+        ));
+    }
+    let v = github(
+        &format!("/repos/{}/git/trees/HEAD", q.repo),
+        &[("recursive", "1")],
+    )
+    .await?;
+    Ok(Json(tree_hits(&q.repo, &v)))
+}
+
+fn code_hits(v: &Value) -> Vec<Hit> {
+    let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|i| {
+            let url = i["html_url"].as_str()?;
+            raw_url(url).ok()?; // only what the import accepts
+            Some(Hit {
+                repo: i["repository"]["full_name"].as_str()?.into(),
+                path: i["path"].as_str().map(Into::into),
+                url: Some(url.into()),
+                description: i["repository"]["description"].as_str().map(Into::into),
+                stars: None,
+            })
+        })
+        .collect()
+}
+
+fn repo_hits(v: &Value) -> Vec<Hit> {
+    let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|i| {
+            let repo = i["full_name"].as_str().filter(|r| repo_ok(r))?;
+            Some(Hit {
+                repo: repo.into(),
+                path: None,
+                url: None,
+                description: i["description"].as_str().map(Into::into),
+                stars: i["stargazers_count"].as_u64(),
+            })
+        })
+        .collect()
+}
+
+fn tree_hits(repo: &str, v: &Value) -> Vec<Hit> {
+    let items = v["tree"].as_array().map(Vec::as_slice).unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|i| i["path"].as_str())
+        .filter(|p| *p == "SKILL.md" || p.ends_with("/SKILL.md"))
+        .filter_map(|p| {
+            let url = format!("https://github.com/{repo}/blob/HEAD/{p}");
+            raw_url(&url).ok()?;
+            Some(Hit {
+                repo: repo.into(),
+                path: Some(p.into()),
+                url: Some(url),
+                description: None,
+                stars: None,
+            })
+        })
+        .take(100)
+        .collect()
+}
+
 /// Bodies of the workspace skills that `names` refers to; installed skills aren't here.
 pub async fn bodies(
     db: &sqlx::PgPool,
@@ -333,7 +538,44 @@ pub async fn bodies(
 
 #[cfg(test)]
 mod tests {
-    use super::raw_url;
+    use super::{code_hits, raw_url, repo_hits, repo_ok, tree_hits};
+
+    #[test]
+    fn github_search_results() {
+        assert_eq!(super::encode("tdd x&y=/한"), "tdd%20x%26y%3D%2F%ED%95%9C");
+        assert!(repo_ok("anthropics/skills") && repo_ok("a.b/c-d_e"));
+        assert!(
+            !repo_ok("a")
+                && !repo_ok("a/b/c")
+                && !repo_ok("../x")
+                && !repo_ok("a/..")
+                && !repo_ok("a/b?x")
+        );
+        let code = serde_json::json!({"items": [
+            {"path": "tdd/SKILL.md", "html_url": "https://github.com/acme/skills/blob/abc123/tdd/SKILL.md",
+             "repository": {"full_name": "acme/skills", "description": "d"}},
+            {"path": "x/SKILL.md", "html_url": "https://evil.com/x/SKILL.md", "repository": {"full_name": "e/x"}}
+        ]});
+        let hits = code_hits(&code);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path.as_deref(), Some("tdd/SKILL.md"));
+        let tree = serde_json::json!({"tree": [
+            {"path": "README.md"}, {"path": "SKILL.md"}, {"path": "a/b/SKILL.md"}, {"path": "bad name/SKILL.md"}
+        ]});
+        let files: Vec<_> = tree_hits("acme/skills", &tree)
+            .into_iter()
+            .map(|h| h.url.unwrap())
+            .collect();
+        assert_eq!(
+            files,
+            [
+                "https://github.com/acme/skills/blob/HEAD/SKILL.md",
+                "https://github.com/acme/skills/blob/HEAD/a/b/SKILL.md"
+            ]
+        );
+        let repos = serde_json::json!({"items": [{"full_name": "acme/skills", "stargazers_count": 7}, {"full_name": "../x"}]});
+        assert_eq!(repo_hits(&repos).len(), 1);
+    }
 
     #[test]
     fn github_addresses() {

@@ -123,6 +123,7 @@ cargo run -- runner --scan
 | `CREW_WEB_DIR` | `web/dist` | 웹 빌드 폴더 |
 | `CREW_COOKIE_SECURE` | `false` | HTTPS 뒤에서는 `true` |
 | `CREW_SETUP_TOKEN` | 무작위 | 첫 설정 토큰을 직접 지정 |
+| `CREW_GITHUB_TOKEN` | (없음) | 스킬 화면의 GitHub 검색에 쓰는 토큰(공개 저장소 읽기 권한이면 충분). 있으면 SKILL.md 파일을 바로 찾고, 없으면 저장소로 찾음(요청 한도가 낮음) |
 | `POSTGRES_PASSWORD` | `crew` | docker compose의 DB 비밀번호 |
 | `CREW_DB_PORT` | `5433` | docker compose DB의 로컬 포트 |
 | `CREW_RUNNER_CONFIG` | `~/.config/crew/runner.json` | 러너 토큰 파일 (러너를 여러 개 돌릴 때) |
