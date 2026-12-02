@@ -1,10 +1,24 @@
 import { useWorkspace } from '@/app/workspace'
 import { useApi } from '@/lib/query'
-import type { Agent } from '@/lib/types'
+import type { Agent, Preset } from '@/lib/types'
 
-/** The team of an office (the chosen one by default), orchestrator first. */
-export function useAgents(officeId?: string) {
+/** API path of the chosen office's agents (or one of them). Null until offices load. */
+export function useAgentsPath(name?: string) {
   const { base, office } = useWorkspace()
-  const id = officeId ?? office?.id
-  return useApi<Agent[]>(id ? `${base}/agents?office=${id}` : null)
+  if (!office) return null
+  return `${base}/agents${name ? `/${encodeURIComponent(name)}` : ''}?office=${office.id}`
+}
+
+/** The team of the chosen office, orchestrator first. */
+export function useAgents() {
+  return useApi<Agent[]>(useAgentsPath())
+}
+
+export function useAgent(name: string) {
+  return useApi<Agent>(useAgentsPath(name))
+}
+
+export function usePresets() {
+  const { base } = useWorkspace()
+  return useApi<Preset[]>(`${base}/offices/presets`, { staleTime: Infinity })
 }

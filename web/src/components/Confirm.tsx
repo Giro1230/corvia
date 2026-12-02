@@ -12,7 +12,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
 
-/** Wraps a button that does something hard to undo: it asks first. */
+/** Wraps a button that does something hard to undo: it asks first.
+ *  Without children it is opened from code (`open` / `onOpenChange`), e.g. from a menu item. */
 export function Confirm({
   title,
   description,
@@ -20,17 +21,21 @@ export function Confirm({
   danger,
   onConfirm,
   children,
+  open,
+  onOpenChange,
 }: {
   title: string
   description?: ReactNode
   action: string
   danger?: boolean
   onConfirm: () => void
-  children: ReactNode
+  children?: ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {children && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>

@@ -10,9 +10,6 @@ import { RequireAuth } from './RequireAuth'
 const page =
   <M extends Record<string, unknown>>(load: () => Promise<M>, name: keyof M) =>
   async () => ({ Component: (await load())[name] as React.ComponentType })
-const legacy = (name: keyof typeof import('./legacy')) => async () => ({
-  Component: (await import('./legacy'))[name],
-})
 
 export const router = createBrowserRouter([
   { path: '/setup', Component: Setup },
@@ -30,9 +27,9 @@ export const router = createBrowserRouter([
           { path: 'office', lazy: page(() => import('@/features/office/OfficePage'), 'OfficePage') },
           { path: 'board', lazy: page(() => import('@/features/board/BoardPage'), 'BoardPage') },
           { path: 'inbox', lazy: page(() => import('@/features/inbox/InboxPage'), 'InboxPage') },
-          { path: 'team/:name?', lazy: legacy('TeamPage') },
-          { path: 'skills/:name?', lazy: legacy('SkillsPage') },
-          { path: 'settings', lazy: legacy('SettingsPage') },
+          { path: 'team/:name?', lazy: page(() => import('@/features/team/TeamPage'), 'TeamPage') },
+          { path: 'skills/:name?', lazy: page(() => import('@/features/skills/SkillsPage'), 'SkillsPage') },
+          { path: 'settings', lazy: page(() => import('@/features/settings/SettingsPage'), 'SettingsPage') },
           { path: '*', element: <Navigate to="/" replace /> },
         ],
       },
