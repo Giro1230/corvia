@@ -156,6 +156,6 @@ DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew cargo test
 | `crates/server` | API · 인증 · 러너 허브 · 작업 큐 | AGPL-3.0 |
 | `crates/crew` | `crew server` / `crew runner` 실행 파일 | AGPL-3.0 |
 | `web` | React 웹 (`app/` 라우터 · 레이아웃, `features/` 화면, `components/` 공용 UI, `lib/` API · 쿼리) | AGPL-3.0 |
-| `web/public/models` | 오피스 캐릭터 · 가구 3D 모델 ([Kenney](https://kenney.nl)) | CC0 ([License.txt](web/public/models/characters/License.txt)) |
+| `web/public/models` | 오피스 캐릭터 · 가구 3D 모델 ([Kenney](https://kenney.nl)) | CC0 ([캐릭터](web/public/models/characters/License.txt) · [가구](web/public/models/furniture/License.txt)) |
 
 각 AI CLI는 **본인 계정으로, 본인 PC에서** 실행됩니다. 사용 전에 각 서비스의 이용약관을 확인하세요.
