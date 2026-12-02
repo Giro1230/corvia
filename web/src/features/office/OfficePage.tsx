@@ -7,9 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn, firstLine } from '@/lib/utils'
 import { useActivity, type Working } from './api'
 
-const Room = lazy(() => import('./Room'))
+const Scene = lazy(() => import('./Scene'))
 
-/** The team at work as characters in a 3D room. The side panel says it in words and is the keyboard way in. */
+/** The team at work as pixel people in a night office. The side panel says it in words and is the keyboard way in. */
 export function OfficePage() {
   const { office, offices, chooseOffice } = useWorkspace()
   const { data: a } = useActivity(office?.id)
@@ -28,9 +28,9 @@ export function OfficePage() {
 
   return (
     <div className="grid items-start gap-6 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <div role="img" aria-label={summary} className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#1a2530,transparent_70%)] lg:aspect-[16/10]">
+      <div role="img" aria-label={summary} className="w-full overflow-hidden rounded-xl">
         <Suspense fallback={null}>
-          <Room agents={a.agents} busy={busy} onOpen={open} />
+          <Scene agents={a.agents} busy={busy} onOpen={open} />
         </Suspense>
       </div>
 
