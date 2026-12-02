@@ -5,14 +5,14 @@
 ## 순서
 
 1. 아래 프롬프트를 그대로 넣고 생성한다. 이미지 크기는 시트마다 적힌 대로.
-2. 받은 PNG를 `art/source/<시트>.png`로 저장한다. WebP나 JPEG로 받았으면 PNG로 바꾼다 (`sips -s format png 받은파일 --out art/source/o01.png`).
-3. 자르기: `python3 tools/art/slice.py o01 art/source/o01.png`
-4. `art/cells/o01/_preview.png`를 열어 본다 (4배 확대).
+2. 받은 PNG를 `art/source/<시트>.png`로 저장한다. WebP나 JPEG로 받았으면 PNG로 바꾼다 (`sips -s format png 받은파일 --out art/source/b01.png`).
+3. 자르기: `python3 tools/art/slice.py i01 art/source/i01.png` (배경 B01은 `python3 tools/art/room.py art/source/b01.png`)
+4. `art/cells/i01/_preview.png`를 열어 본다 (4배 확대).
    - 마음에 안 드는 칸이 있으면 다시 생성한다. 그림을 손으로 고치지 않는다.
    - 칸이 밀렸거나 그림이 칸 경계를 넘으면 그 시트를 다시 생성한다.
 5. 모든 시트를 자른 뒤 묶기: `python3 tools/art/pack.py` → `web/public/office/atlas.png` · `atlas.json`
 
-**모든 시트는 픽셀 격자 하나를 쓴다.** 프롬프트마다 시트 전체의 픽셀 수(예: 240 × 192)를 적어서 생성 모델이 어느 칸에서나 같은 크기의 픽셀로 그리게 하고, 물건은 칸을 채우지 않고 실제 크기(칸 너비에 대한 비율)로 그리게 한다. 자르기는 칸 크기 그대로 줄여서 물건마다 배율을 바꾸지 않는다. 그래야 머그와 책상의 픽셀 굵기가 같다.
+**모든 시트는 픽셀 격자 하나를 쓴다.** 프롬프트마다 시트 전체의 픽셀 수(예: 160 × 160)를 적어서 생성 모델이 어느 칸에서나 같은 크기의 픽셀로 그리게 한다. 크기가 서로 맞아야 하는 물건들(가구 · 방)은 따로 그리지 않고 배경 한 장(B01)에 같이 그린다.
 
 캐릭터는 **걷기 시트를 먼저** 만든다. 동작 시트를 만들 때 걷기 시트를 참고 이미지로 같이 넣고 (프롬프트에도 같은 생김새 문구가 들어간다. 그림만 주면 머리 모양이 다른 기본형 쪽으로 바뀌곤 한다), 동작 시트는 걷기 시트의 크기 비율을 그대로 쓴다 (slice.py가 알아서 맞춘다).
 
@@ -28,7 +28,7 @@ Pixel grid: low-resolution pixel art on one coarse grid (given above), shown enl
 
 ## B01 배경 — 1536 × 1024
 
-방 전체를 한 장으로 생성한다 (가구 · 벽 · 바닥 시트 o01 · o02 · o03 대신, 2026-12-02). 따로 그린 물건은 크기가 서로 맞지 않아서, 한 장면 안에 같이 그려야 크기 · 시점 · 빛이 맞는다. 공통 문구의 Layout 줄은 붙이지 않는다 (마젠타 배경 · 칸이 없다). 받은 그림에서 책상 자리 · 모니터 화면 · 스탠드 · 걷는 길 좌표는 Claude가 그림을 보고 `web/public/office/room.json`에 적는다.
+방 전체를 한 장으로 생성한다 (2026-12-02, 가구 · 벽 · 바닥을 따로 생성하던 시트 대신). 따로 그린 물건은 크기가 서로 맞지 않아서, 한 장면 안에 같이 그려야 크기 · 시점 · 빛이 맞는다. 공통 문구의 Layout 줄은 붙이지 않는다 (마젠타 배경 · 칸이 없다). 받은 그림은 `python3 tools/art/room.py art/source/b01.png`로 384 × 256 격자로 줄여 `web/public/office/room.png`가 된다. 책상 자리 · 모니터 화면 · 스탠드 · 걷는 길 좌표는 그림을 보고 `web/src/features/office/layout.ts`에 적는다 (배경을 다시 만들면 같이 고친다).
 
 ```
 A complete pixel-art background of one office room at night, seen from a 3/4 top-down view (camera about 45 degrees above, looking at the back wall), with no people in it.
@@ -40,36 +40,6 @@ Right third: dark slate-blue carpet; a lounge with a two-seat sofa against the b
 Light: dark and calm, lit only by the city glow through the windows, the floor lamp and the vending machine; the desk lamps are off.
 No people, no animals, no text, no letters, no numbers, no logos, no watermark, no border, no UI.
 Style: 16-bit pixel art, crisp square pixels with no anti-aliasing and no blur, 1-pixel dark outline (#0b0f13), light from the upper left, limited palette: dark slate-blue shadows (#141b22, #1f2a33, #2c3a45), walnut wood (#5a3b27, #7a5236, #9c6b45), warm amber lamp light (#f2c66d, #f8dc9a), cream paper (#efe7d8), plant green (#2f5e47, #4f8f6a).
-```
-
-## O01 가구 — 5 × 4, 1280 × 1024
-
-```
-A sprite sheet of office furniture, 5 columns by 4 rows. Pixel grid: the whole sheet is 240 by 192 pixels (each cell 48 by 48 pixels), enlarged with sharp square pixels. Real sizes, as if all stood in one room next to a person 32 pixels tall (two thirds of a cell); the width of each item is given as a share of its cell's width. In this order, left to right, top to bottom:
-Row 1: a wooden office desk seen from the front-left, empty top (almost the full cell width, about half the cell tall); an office chair seen from behind (3/8 of the width); the same office chair seen from the front (3/8); a computer monitor seen from the front with a plain flat dark screen (#203040), nothing on the screen (2/5); a keyboard (3/10, very flat).
-Row 2: an open laptop seen from behind (3/10); a small desk lamp switched off (1/4); the same desk lamp switched on, its shade lit (1/4); a coffee mug (1/8, tiny); a small stack of papers (1/5, low).
-Row 3: a small round meeting table (7/10); an office chair seen from the side (1/3); a tall wooden bookcase with books (1/2 wide, almost the full cell tall); a large potted plant (1/2); a small potted succulent (1/5).
-Row 4: a small waste bin (1/5); a whiteboard on legs with a blank board (2/3); an office printer (3/8); a short filing cabinet (3/8); a water cooler (1/4 wide, two thirds of the cell tall).
-```
-
-## O02 벽 · 바닥 — 4 × 4, 1024 × 1024
-
-```
-A sprite sheet of square tiles for a top-down office, 4 columns by 4 rows, each tile filling its whole cell edge to edge so it repeats seamlessly. Pixel grid: the whole sheet is 128 by 128 pixels (each tile 32 by 32 pixels), enlarged with sharp square pixels; planks are at most 4 pixels thick. Flat colours, no soft glow, no gradients, no light spilling onto the wall:
-Row 1: dark walnut wooden floor planks; a second variation of the same floor; dark slate-blue carpet; a second variation of the same carpet.
-Row 2: a plain slate-blue office wall section seen from the front; a second variation of the wall; the wall with a window showing a rainy night city with a few lit windows far away; a second window variation with rain streaks.
-Row 3: a wall corner; a closed wooden door in the wall; a square wall pillar; a round wall clock on the wall.
-Row 4: a wall-mounted lamp switched on; a wooden baseboard strip; a wall air vent; a framed abstract picture with no text.
-```
-
-## O03 라운지 — 4 × 4, 1024 × 1024
-
-```
-A sprite sheet of a small office lounge, 4 columns by 4 rows. Pixel grid: the whole sheet is 192 by 192 pixels (each cell 48 by 48 pixels), enlarged with sharp square pixels. Real sizes, as if all stood in one room next to a person 32 pixels tall (two thirds of a cell); the width of each item is given as a share of its cell's width:
-Row 1: a two-seat fabric sofa seen from the front (almost the full width); a single armchair (1/2); a low wooden coffee table (5/8, low); a kitchen counter with an espresso machine on it (5/6).
-Row 2: a plain kitchen counter section (5/6); a fridge (1/2 wide, almost the full cell tall); a rectangular rug (almost the full width, flat on the floor); a floor lamp switched on (1/4 wide, two thirds of the cell tall).
-Row 3: a tall potted plant (1/2); a drinks vending machine with no text (1/2 wide, three quarters of the cell tall); a bean bag (1/2); a small side table (1/4).
-Row 4: a wall-mounted TV switched off (2/3); a low shelf with books (5/8); an umbrella stand with a wet umbrella (1/5); a small pile of magazines with no readable text (1/4, low).
 ```
 
 ## I01 아이콘 — 4 × 4, 1024 × 1024

@@ -58,27 +58,7 @@ def _char_act(c):
 # how to scale: None = the drawings of all cells together fit the cell;
 #   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
 #   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there;
-#   "tile" = each whole cell, edge to edge, becomes one tile;
-#   "cell" = each cell is shrunk as a whole (sheets drawn on one pixel grid, items at real size)
 SHEETS = {
-    "o01": (5, 4, 48, [
-        "desk", "chair.back", "chair.front", "monitor", "keyboard",
-        "laptop", "lamp.off", "lamp.on", "mug", "papers",
-        "table.round", "chair.side", "bookcase", "plant.big", "plant.small",
-        "trash", "whiteboard", "printer", "cabinet", "water.cooler",
-    ], "scene", "cell"),
-    "o02": (4, 4, 32, [
-        "floor.wood.0", "floor.wood.1", "floor.carpet.0", "floor.carpet.1",
-        "wall.0", "wall.1", "window.0", "window.1",
-        "wall.corner", "door", "pillar", "clock",
-        "wall.lamp", "baseboard", "vent", "poster",
-    ], "scene", "tile"),
-    "o03": (4, 4, 48, [
-        "sofa", "armchair", "coffee.table", "counter.coffee",
-        "counter", "fridge", "rug", "floor.lamp",
-        "plant.tall", "vending", "beanbag", "side.table",
-        "tv", "shelf.low", "umbrella.stand", "magazines",
-    ], "scene", "cell"),
     "i01": (4, 4, 20, [
         "paper", "bubble", "think", "read",
         "edit", "run", "pass", "reject",

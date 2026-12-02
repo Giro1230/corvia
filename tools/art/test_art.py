@@ -10,6 +10,7 @@ from pathlib import Path
 
 import common
 import pack
+import room
 import slice as slicer
 
 PX = 10  # source pixels per art pixel in the fake sheet
@@ -39,20 +40,16 @@ def main():
         slicer.CELLS = pack.CELLS = tmp / "cells"
         pack.ATLAS = tmp / "atlas"
 
-        # o01: cells shrink as a whole (10 source px = 1 art px), so items keep their drawn size; the chair
-        # (cell 1) is 52 art px wide, pokes 20 source px into the desk's cell and must stay out of it
-        shapes = [(30, 20, (122, 82, 54)), (52, 20, (91, 107, 120))] + [(30, 20, (122, 82, 54))] * 18
-        fake_sheet(tmp / "o01.png", 5, 4, 480, shapes)
-        slicer.main("o01", tmp / "o01.png")
-        box = lambda img: [(x, y) for y, r in enumerate(img) for x, p in enumerate(r) if p[3]]
-        _, _, desk = common.read_png(tmp / "cells/o01/desk.png")
-        solid = box(desk)
-        xs, ys = {x for x, _ in solid}, {y for _, y in solid}
-        assert (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1) == (30, 20), (len(xs), len(ys))  # as drawn
-        assert max(ys) == 47 and abs((min(xs) + max(xs)) / 2 - 23.5) <= 1
-        assert {desk[y][x][:3] for x, y in solid} == {common.rgb("7a5236")}, "wood only: no chair, no pink"
-        chair = box(common.read_png(tmp / "cells/o01/chair.back.png")[2])
-        assert chair and {x for x, _ in chair} == set(range(48)), "the chair is whole (cut at its own cell)"
+        # i01: one scale for every icon; the icon in cell 1 is 21 art px wide, pokes 5 source px
+        # into its neighbours' cells and must stay out of them
+        cream, metal = (239, 231, 216), (91, 107, 120)
+        fake_sheet(tmp / "i01.png", 4, 4, 200, [(14, 14, cream), (21, 14, metal)] + [(14, 14, cream)] * 14)
+        slicer.main("i01", tmp / "i01.png")
+        paper = common.read_png(tmp / "cells/i01/paper.png")[2]
+        solid = [(x, y) for y, r in enumerate(paper) for x, p in enumerate(r) if p[3]]
+        xs = {x for x, _ in solid}
+        assert max(y for _, y in solid) == 19 and abs((min(xs) + max(xs)) / 2 - 9.5) <= 1, "centred on the baseline"
+        assert {paper[y][x][:3] for x, y in solid} == {cream}, "cream only: no neighbour, no pink"
 
         # c1-act is drawn at another size; its standing frame is scaled to the walk sheet's height
         fake_sheet(tmp / "c1-walk.png", 4, 4, 400, [(16, 28, (154, 154, 154))] * 16)
@@ -63,20 +60,20 @@ def main():
         walk, act = h(tmp / "cells/c1-walk/c1.walk.down.0.png"), h(tmp / "cells/c1-act/c1.type.back.0.png")
         assert walk == 32 and act == 32, (walk, act)
 
-        # o02 tiles: the whole cell, edge to edge, even with dark grid lines between cells
-        W = 4 * 320
-        tiles = [[(11, 15, 19, 255) if x % 320 < 2 or y % 320 < 2 else (122, 82, 54, 255) for x in range(W)] for y in range(W)]
-        common.write_png(tmp / "o02.png", W, W, tiles)
-        slicer.main("o02", tmp / "o02.png")
-        floor = common.read_png(tmp / "cells/o02/floor.wood.0.png")[2]
-        assert all(p == common.rgb("7a5236") + (255,) for r in floor for p in r), "solid 32×32 wood, no grid line"
+        # the room background shrinks to its 384 × 256 grid and keeps its own colours
+        W, H = 1248, 832
+        common.write_png(tmp / "b01.png", W, H, [[(122, 82, 54, 255) if x < W // 2 else (31, 42, 51, 255) for x in range(W)] for _ in range(H)])
+        room.ATLAS = tmp / "atlas"
+        room.main(tmp / "b01.png")
+        bg = common.read_png(tmp / "atlas/room.png")
+        assert bg[:2] == (384, 256) and bg[2][10][10][:3] == (122, 82, 54) and bg[2][10][380][:3] == (31, 42, 51)
 
         pack.main()
         import json
 
         spots = json.loads((tmp / "atlas/atlas.json").read_text())
-        assert spots["desk"][2:] == [48, 48] and spots["c1.walk.down.0"][2:] == [40, 40]
-        assert len(spots) == 20 + 16 + 16 + 16
+        assert spots["paper"][2:] == [20, 20] and spots["c1.walk.down.0"][2:] == [40, 40]
+        assert len(spots) == 16 + 16 + 16
     print("ok")
 
 
