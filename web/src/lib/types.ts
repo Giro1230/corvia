@@ -11,7 +11,7 @@ export type Agent = {
   persona: string
   timeout_secs: number | null
   review: boolean
-  /** How it looks in the office view (`features/characters/parts.ts`); null = derived from the name. */
+  /** How it looks in the office view (`features/characters/models.ts`); null = derived from the name. */
   character?: string | null
   version: number
 }
