@@ -157,5 +157,6 @@ DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew cargo test
 | `crates/crew` | `crew server` / `crew runner` 실행 파일 | AGPL-3.0 |
 | `web` | React 웹 (`app/` 라우터 · 레이아웃, `features/` 화면, `components/` 공용 UI, `lib/` API · 쿼리) | AGPL-3.0 |
 | `web/public/office` | 오피스 픽셀아트 방 배경 · 아틀라스 (직접 생성, 원본 `art/source`, 도구 `tools/art`, [DESIGN.md](DESIGN.md)) | AGPL-3.0 |
+| `web/public/fonts/Galmuri11-Bold.woff2` | 오피스 장면 글꼴 Galmuri11 (Lee Minseo, [quiple/galmuri](https://github.com/quiple/galmuri), 라이선스 `web/public/fonts/Galmuri-OFL.txt`) | OFL-1.1 |
 
 각 AI CLI는 **본인 계정으로, 본인 PC에서** 실행됩니다. 사용 전에 각 서비스의 이용약관을 확인하세요.

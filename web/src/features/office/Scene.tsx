@@ -307,8 +307,8 @@ function paint(
   g.globalCompositeOperation = 'source-over'
 
   // name tags: only for whoever is working or under the pointer (the side panel lists everyone)
-  const px = 11 / css // 11 CSS px in art px
-  g.font = `600 ${px}px Pretendard, system-ui, sans-serif`
+  const px = 12 / css // 12 CSS px in art px: Galmuri11 is drawn for 12px
+  g.font = `700 ${px}px Galmuri11, Pretendard, system-ui, sans-serif`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   // front to back; a tag that would cover one already placed moves up above it
@@ -354,7 +354,7 @@ function paint(
 
   // dozing in the lounge: a small z drifts up (DESIGN.md 5: the zzz icon breaks when shrunk)
   if (!still_) {
-    g.font = '600 7px Pretendard, system-ui, sans-serif'
+    g.font = `700 ${px}px Galmuri11, Pretendard, system-ui, sans-serif`
     g.fillStyle = '#c9d4de'
     for (const w of walkers.values())
       if (w.path.length === 0 && !w.act && w.at.pose === 'doze') {

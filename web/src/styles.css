@@ -2,6 +2,14 @@
 @import 'tw-animate-css';
 @import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 
+/* pixel font for text inside the office scene (DESIGN.md: Galmuri11, OFL, web/public/fonts) */
+@font-face {
+  font-family: Galmuri11;
+  src: url('/fonts/Galmuri11-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* "Night office": a dark, quiet app where only live work glows (lamp),
    and what the user must do is mint. See DESIGN.md. */
 :root {

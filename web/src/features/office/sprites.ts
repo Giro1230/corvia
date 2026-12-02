@@ -15,9 +15,14 @@ const image = (src: string) =>
     img.src = src
   })
 
-/** Loads the sprites and the room background once; pass to React's `use()`. */
+/** Loads the sprites, the room background and the scene font once; pass to React's `use()`. */
 export function atlas() {
-  loading ??= Promise.all([fetch('/office/atlas.json').then((r) => r.json()), image('/office/atlas.png'), image('/office/room.png')]).then(
+  loading ??= Promise.all([
+    fetch('/office/atlas.json').then((r) => r.json()),
+    image('/office/atlas.png'),
+    image('/office/room.png'),
+    document.fonts.load('700 12px Galmuri11').catch(() => {}), // the canvas only uses a font once loaded
+  ]).then(
     ([at, img, room]) => ({ img, room, at }),
   )
   return loading
