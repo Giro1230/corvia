@@ -4,3 +4,6 @@ reference/
 .env.*
 *.pem
 *.key
+
+# office art: slice.py output (rebuilt from art/source)
+art/cells/
