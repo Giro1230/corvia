@@ -1,5 +1,5 @@
-//! `crew runner --local`: run a task on this PC without a server.
-use crew_core::{agent::parse_agent, agent::Agent, protocol::RunEvent};
+//! `corvia runner --local`: run a task on this PC without a server.
+use corvia_core::{agent::parse_agent, agent::Agent, protocol::RunEvent};
 use std::{collections::BTreeMap, fs, path::Path};
 
 pub fn load_agents(dir: &Path) -> Result<BTreeMap<String, Agent>, String> {

@@ -41,7 +41,7 @@ export function OfficeBar() {
     if (!office) return
     const data = await api('GET', `${base}/offices/${office.id}/export`)
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-    Object.assign(document.createElement('a'), { href: url, download: `${office.name}.crew.json` }).click()
+    Object.assign(document.createElement('a'), { href: url, download: `${office.name}.corvia.json` }).click()
     URL.revokeObjectURL(url)
   }
 

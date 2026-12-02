@@ -1,12 +1,12 @@
 mod common;
 use common::{call, setup_admin};
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::json;
 use sqlx::PgPool;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn edit_team(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (cookie, ws) = setup_admin(&router, "t").await;
     let c = Some(cookie.as_str());

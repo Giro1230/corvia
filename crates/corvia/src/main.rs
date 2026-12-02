@@ -1,11 +1,11 @@
-use crew_core::protocol::RunEvent;
-use crew_runner::{local, remote, scan};
+use corvia_core::protocol::RunEvent;
+use corvia_runner::{local, remote, scan};
 use std::{path::Path, process::exit};
 
 const USAGE: &str = "usage:
-  crew server                   서버 실행 (DATABASE_URL 필요, CREW_ADDR 기본 127.0.0.1:3000)
-  crew runner --local \"할 일\"   이 PC에서 바로 실행 (agents/, skills/ 는 현재 폴더 기준)
-  crew runner --scan            설치된 CLI · 스킬 확인";
+  corvia server                   서버 실행 (DATABASE_URL 필요, CORVIA_ADDR 기본 127.0.0.1:3000)
+  corvia runner --local \"할 일\"   이 PC에서 바로 실행 (agents/, skills/ 는 현재 폴더 기준)
+  corvia runner --scan            설치된 CLI · 스킬 확인";
 
 #[tokio::main]
 async fn main() {
@@ -16,14 +16,16 @@ async fn main() {
         ["runner"] => remote::serve().await,
         ["runner", "login", server, code] => remote::login(server, code).await.map(|path| {
             println!(
-                "paired. token saved to {}\nnow run: crew runner",
+                "paired. token saved to {}\nnow run: corvia runner",
                 path.display()
             )
         }),
         ["runner", "project", "add", path, rest @ ..] if rest.len() <= 1 => {
             remote::add_project(Path::new(path), rest.first().copied())
                 .await
-                .map(|name| println!("project `{name}` added. restart `crew runner` to report it"))
+                .map(|name| {
+                    println!("project `{name}` added. restart `corvia runner` to report it")
+                })
         }
         ["runner", "project", "list"] => remote::load_config().map(|c| {
             for (name, path) in c.projects {
@@ -86,31 +88,31 @@ async fn print_scan() {
 async fn serve() -> Result<(), String> {
     let env = |k: &str, default: &str| std::env::var(k).unwrap_or_else(|_| default.to_string());
     let db_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
-    let addr = env("CREW_ADDR", "127.0.0.1:3000");
-    let web_dir = env("CREW_WEB_DIR", "web/dist");
+    let addr = env("CORVIA_ADDR", "127.0.0.1:3000");
+    let web_dir = env("CORVIA_WEB_DIR", "web/dist");
 
     let db = sqlx::PgPool::connect(&db_url)
         .await
         .map_err(|e| format!("database: {e}"))?;
-    crew_server::prepare(&db).await?;
-    let setup_token = crew_server::setup_token(std::env::var("CREW_SETUP_TOKEN").ok());
-    if crew_server::needs_setup(&db)
+    corvia_server::prepare(&db).await?;
+    let setup_token = corvia_server::setup_token(std::env::var("CORVIA_SETUP_TOKEN").ok());
+    if corvia_server::needs_setup(&db)
         .await
         .map_err(|e| format!("database: {e}"))?
     {
         println!("first-run setup: open /?setup={setup_token} on this server");
     }
-    let state = crew_server::AppState::new(
+    let state = corvia_server::AppState::new(
         db,
-        env("CREW_COOKIE_SECURE", "false") == "true",
+        env("CORVIA_COOKIE_SECURE", "false") == "true",
         setup_token,
     );
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .map_err(|e| format!("{addr}: {e}"))?;
-    println!("crew server on http://{addr}");
-    axum::serve(listener, crew_server::app(state, &web_dir))
+    println!("corvia server on http://{addr}");
+    axum::serve(listener, corvia_server::app(state, &web_dir))
         .await
         .map_err(|e| e.to_string())
 }

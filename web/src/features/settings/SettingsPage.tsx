@@ -40,9 +40,9 @@ export function SettingsPage() {
             <X />
           </Button>
           <p>러너를 연결할 PC의 터미널에서 실행하세요. 코드는 10분 동안 한 번만 쓸 수 있습니다.</p>
-          <Command text={`crew runner login ${location.origin} ${code}\ncrew runner`} />
+          <Command text={`corvia runner login ${location.origin} ${code}\ncorvia runner`} />
           <p className="text-xs text-muted-foreground">
-            crew가 없다면 Crew 소스 폴더에서 먼저 설치: <code className="font-mono">cargo install --path crates/crew</code>
+            corvia가 없다면 Corvia 소스 폴더에서 먼저 설치: <code className="font-mono">cargo install --path crates/corvia</code>
           </p>
         </section>
       )}
@@ -59,9 +59,9 @@ export function SettingsPage() {
         <div className="grid gap-3 border-t px-4 py-3">
           <p className="leading-relaxed text-muted-foreground">
             러너 PC에서 git 저장소를 등록하고 러너를 다시 켭니다. 등록한 폴더만 수정할 수 있고, 작업마다 별도 브랜치(
-            <code className="font-mono">crew/…</code>)에서 고친 뒤 확인을 받아 반영합니다.
+            <code className="font-mono">corvia/…</code>)에서 고친 뒤 확인을 받아 반영합니다.
           </p>
-          <Command text={`crew runner project add ~/code/my-app\ncrew runner`} />
+          <Command text={`corvia runner project add ~/code/my-app\ncorvia runner`} />
         </div>
       </details>
 

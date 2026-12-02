@@ -9,11 +9,11 @@ export function Setup() {
     history.replaceState(null, '', '/') // drop the token from the address bar
   }
   return (
-    <AuthForm title="Crew 시작하기" intro="관리자 계정과 첫 워크스페이스를 만듭니다." submit="만들기" send={send}>
+    <AuthForm title="Corvia 시작하기" intro="관리자 계정과 첫 워크스페이스를 만듭니다." submit="만들기" send={send}>
       <Field label="이름" name="name" autoComplete="name" autoFocus />
       <Field label="이메일" name="email" type="email" autoComplete="email" />
       <Field label="비밀번호" hint="8자 이상" name="password" type="password" minLength={8} autoComplete="new-password" />
-      <Field label="워크스페이스 이름" name="workspace" defaultValue="My Crew" />
+      <Field label="워크스페이스 이름" name="workspace" defaultValue="My Corvia" />
       {urlToken ? (
         <input type="hidden" name="token" value={urlToken} />
       ) : (

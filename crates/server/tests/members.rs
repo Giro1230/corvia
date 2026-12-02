@@ -1,12 +1,12 @@
 mod common;
 use common::{call, setup_admin};
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::json;
 use sqlx::PgPool;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn invite_roles_and_leaving(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (owner, ws) = setup_admin(&router, "t").await;
     let o = Some(owner.as_str());
@@ -231,7 +231,7 @@ async fn invite_roles_and_leaving(db: PgPool) {
 /// every change shows up in the owner's audit log.
 #[sqlx::test(migrations = "./migrations")]
 async fn removal_cuts_off_and_is_logged(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (owner, ws) = setup_admin(&router, "t").await;
     let o = Some(owner.as_str());

@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use crew_core::agent::Agent;
+use corvia_core::agent::Agent;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

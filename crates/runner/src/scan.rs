@@ -1,6 +1,6 @@
 //! What this PC can do: installed CLIs and their skills. Sent to the server in `hello` (Step 3).
 use crate::exec;
-use crew_core::agent::frontmatter;
+use corvia_core::agent::frontmatter;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -86,7 +86,7 @@ fn find_skill_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
 mod tests {
     #[test]
     fn finds_nested_skills() {
-        let home = std::env::temp_dir().join(format!("crew-scan-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("corvia-scan-{}", std::process::id()));
         let a = home.join(".claude/skills/a");
         let b = home.join(".agents/skills/group/x/b");
         for (d, text) in [

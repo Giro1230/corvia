@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 use uuid::Uuid;
 
-pub const COOKIE: &str = "crew_session";
+pub const COOKIE: &str = "corvia_session";
 pub const SESSION_DAYS: i32 = 30;
 
 pub fn hash_password(pw: &str) -> String {

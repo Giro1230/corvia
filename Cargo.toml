@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 
 [workspace.dependencies]
-crew-core = { path = "crates/core" }
-crew-runner = { path = "crates/runner" }
-crew-server = { path = "crates/server" }
+corvia-core = { path = "crates/core" }
+corvia-runner = { path = "crates/runner" }
+corvia-server = { path = "crates/server" }
 tokio = { version = "1", features = ["process", "time", "rt-multi-thread", "macros"] }

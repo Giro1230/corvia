@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
-// Dev: `npm run dev` on :5173, API goes to `crew server` on :3000.
+// Dev: `npm run dev` on :5173, API goes to `corvia server` on :3000.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

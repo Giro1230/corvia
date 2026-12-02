@@ -8,13 +8,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: crew
-          POSTGRES_PASSWORD: crew
-          POSTGRES_DB: crew
+          POSTGRES_USER: corvia
+          POSTGRES_PASSWORD: corvia
+          POSTGRES_DB: corvia
         ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U crew" --health-interval 2s --health-retries 15
+        options: --health-cmd "pg_isready -U corvia" --health-interval 2s --health-retries 15
     env:
-      DATABASE_URL: postgres://crew:crew@localhost:5432/crew
+      DATABASE_URL: postgres://corvia:corvia@localhost:5432/corvia
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use crew_core::agent::frontmatter;
+use corvia_core::agent::frontmatter;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, time::Duration};
@@ -265,7 +265,7 @@ async fn import(_m: Member, Json(req): Json<ImportReq>) -> Result<Json<Preview>,
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
-        .user_agent("crew")
+        .user_agent("corvia")
         .build()
         .map_err(|e| bad(e.to_string()))?;
     let mut res = client
@@ -357,14 +357,14 @@ fn repo_ok(repo: &str) -> bool {
 }
 
 /// GET from api.github.com only (the path is ours; user text goes in query values).
-/// `CREW_GITHUB_TOKEN`, when the server has it, lifts the request limits and allows code search.
+/// `CORVIA_GITHUB_TOKEN`, when the server has it, lifts the request limits and allows code search.
 /// The token may reach private repositories, so every caller keeps only public results.
 async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
     let bad = |m: String| ApiError(StatusCode::BAD_GATEWAY, m);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
-        .user_agent("crew")
+        .user_agent("corvia")
         .build()
         .map_err(|e| bad(e.to_string()))?;
     let query: Vec<String> = query
@@ -386,7 +386,7 @@ async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
         403 | 429 => {
             return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
-                "GitHub 요청 한도에 걸렸습니다. 잠시 뒤에 다시 하거나, 서버에 CREW_GITHUB_TOKEN을 설정하세요",
+                "GitHub 요청 한도에 걸렸습니다. 잠시 뒤에 다시 하거나, 서버에 CORVIA_GITHUB_TOKEN을 설정하세요",
             ))
         }
         404 => return Err(ApiError::new(StatusCode::NOT_FOUND, "GitHub에서 찾을 수 없습니다")),
@@ -415,7 +415,7 @@ fn encode(v: &str) -> String {
 }
 
 fn token() -> Option<String> {
-    std::env::var("CREW_GITHUB_TOKEN")
+    std::env::var("CORVIA_GITHUB_TOKEN")
         .ok()
         .filter(|t| !t.is_empty())
 }

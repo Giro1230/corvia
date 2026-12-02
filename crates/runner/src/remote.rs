@@ -1,6 +1,6 @@
-//! `crew runner login` and `crew runner`: pair with a Crew server, then run what it dispatches.
+//! `corvia runner login` and `corvia runner`: pair with a Corvia server, then run what it dispatches.
 use crate::{git, run, scan};
-use crew_core::{
+use corvia_core::{
     agent::{frontmatter, Agent},
     protocol::{ApplyAction, CliInfo, ProjectInfo, RunEvent, RunnerMsg, ServerMsg, SkillInfo},
 };
@@ -32,11 +32,11 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
 }
 
-/// `CREW_RUNNER_CONFIG`, else `~/.config/crew/runner.json`. Set it to run several runners on one PC.
+/// `CORVIA_RUNNER_CONFIG`, else `~/.config/corvia/runner.json`. Set it to run several runners on one PC.
 pub fn config_path() -> PathBuf {
-    std::env::var_os("CREW_RUNNER_CONFIG")
+    std::env::var_os("CORVIA_RUNNER_CONFIG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config/crew/runner.json"))
+        .unwrap_or_else(|| home().join(".config/corvia/runner.json"))
 }
 
 fn save_config(c: &Config) -> Result<(), String> {
@@ -56,7 +56,7 @@ pub fn load_config() -> Result<Config, String> {
     let path = config_path();
     let text = fs::read_to_string(&path).map_err(|_| {
         format!(
-            "not paired yet: run `crew runner login <server-url> <code>` ({})",
+            "not paired yet: run `corvia runner login <server-url> <code>` ({})",
             path.display()
         )
     })?;
@@ -100,7 +100,7 @@ async fn connect(server: &str, authorization: &str) -> Result<Ws, (bool, String)
         HeaderValue::from_str(authorization).map_err(|e| (true, e.to_string()))?,
     );
     if let Ok(name) = HeaderValue::from_str(&hostname()) {
-        h.insert("x-crew-runner-name", name);
+        h.insert("x-corvia-runner-name", name);
     }
     match connect_async(req).await {
         Ok((ws, _)) => Ok(ws),
@@ -152,7 +152,7 @@ fn slug(s: &str) -> String {
     s.trim_matches('-').chars().take(32).collect()
 }
 
-/// `crew runner project add <path> [name]`. Returns the name used.
+/// `corvia runner project add <path> [name]`. Returns the name used.
 pub async fn add_project(path: &Path, name: Option<&str>) -> Result<String, String> {
     let root = git::repo_root(path).await?;
     let name = slug(
@@ -165,7 +165,7 @@ pub async fn add_project(path: &Path, name: Option<&str>) -> Result<String, Stri
     );
     if name.is_empty() {
         return Err(
-            "project name is empty; pass one: crew runner project add <path> <name>".into(),
+            "project name is empty; pass one: corvia runner project add <path> <name>".into(),
         );
     }
     let mut cfg = load_config()?;
@@ -192,7 +192,7 @@ pub async fn serve() -> Result<(), String> {
             Ok(()) => eprintln!("disconnected"),
             Err((true, e)) => {
                 return Err(format!(
-                    "{e}\nrun `crew runner login` again if this runner was removed"
+                    "{e}\nrun `corvia runner login` again if this runner was removed"
                 ))
             }
             Err((false, e)) => eprintln!("connection error: {e}"),
@@ -261,7 +261,7 @@ fn cancel(cancels: &Mutex<Cancels>, run_id: String) {
 }
 
 /// One dispatched run. With a project, agents work in a fresh worktree and the
-/// result is committed on `crew/<id>` and reported as `Changes` for review.
+/// result is committed on `corvia/<id>` and reported as `Changes` for review.
 /// What the server dispatched for one run.
 struct Job {
     run_id: String,
@@ -314,7 +314,7 @@ async fn execute(
         return Err(e);
     }
     let title: String = task.lines().next().unwrap_or("").chars().take(72).collect();
-    if let Some(c) = git::finish(repo, &wt, &format!("crew: {title}\n\nrun {run_id}")).await? {
+    if let Some(c) = git::finish(repo, &wt, &format!("corvia: {title}\n\nrun {run_id}")).await? {
         send(RunEvent::Changes {
             branch: c.branch,
             base_branch: c.base_branch,
@@ -517,15 +517,15 @@ mod tests {
             "ws://localhost:3000/api/runner/ws"
         );
         assert_eq!(
-            super::ws_url("https://crew.example").unwrap(),
-            "wss://crew.example/api/runner/ws"
+            super::ws_url("https://corvia.example").unwrap(),
+            "wss://corvia.example/api/runner/ws"
         );
-        assert!(super::ws_url("crew.example").is_err());
+        assert!(super::ws_url("corvia.example").is_err());
     }
 
     #[test]
     fn skill_body_without_frontmatter() {
-        let dir = std::env::temp_dir().join(format!("crew-skill-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("corvia-skill-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), "---\nname: s\n---\nDo it well.\n").unwrap();
         let paths = [("s".to_string(), dir.clone())].into();

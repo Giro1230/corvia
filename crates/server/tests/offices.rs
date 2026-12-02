@@ -1,6 +1,6 @@
 mod common;
 use common::{call, setup_admin};
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
@@ -14,7 +14,7 @@ fn names(v: &Value) -> Vec<String> {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn offices(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (cookie, ws) = setup_admin(&router, "t").await;
     let c = Some(cookie.as_str());
@@ -200,7 +200,7 @@ async fn offices(db: PgPool) {
     let exported = call(&router, "GET", &format!("{offices}/{dev}/export"), c, None)
         .await
         .2;
-    assert_eq!(exported["format"], "crew-office/1");
+    assert_eq!(exported["format"], "corvia-office/1");
     assert_eq!(
         names(&exported["skills"]),
         ["code-style", "review-checklist"]
@@ -315,7 +315,7 @@ async fn offices(db: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn office_activity(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (cookie, ws) = setup_admin(&router, "t").await;
     let c = Some(cookie.as_str());

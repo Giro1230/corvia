@@ -1,6 +1,6 @@
 //! One run: the orchestrator plans, then each step runs on its agent's CLI.
 //! A review agent that doesn't pass sends the work back to the previous step's agent.
-use crew_core::{
+use corvia_core::{
     agent::{passed, plan_prompt, step_prompt, system_prompt, Agent, REVIEW_RULE},
     plan::parse_plan,
     protocol::RunEvent,
@@ -159,7 +159,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crew_core::agent::parse_agent;
+    use corvia_core::agent::parse_agent;
     use std::sync::Mutex;
 
     fn team() -> BTreeMap<String, Agent> {

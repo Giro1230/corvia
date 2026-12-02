@@ -6,7 +6,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use crew_core::protocol::{ApplyAction, ProjectInfo, ServerMsg};
+use corvia_core::protocol::{ApplyAction, ProjectInfo, ServerMsg};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -151,7 +151,7 @@ pub struct Override {
 
 impl Override {
     /// A different CLI drops the team's model (it was for the other CLI) unless one is given.
-    pub fn apply(&self, a: &mut crew_core::agent::Agent) {
+    pub fn apply(&self, a: &mut corvia_core::agent::Agent) {
         if let Some(cli) = &self.cli {
             if *cli != a.cli {
                 a.cli = cli.clone();
@@ -274,7 +274,7 @@ struct TaskRow {
     project_runner_id: Option<Uuid>,
 }
 
-/// SQL: did run `r`'s last review step not pass? Mirrors `crew_core::agent::passed`.
+/// SQL: did run `r`'s last review step not pass? Mirrors `corvia_core::agent::passed`.
 macro_rules! review_failed_sql {
     () => {
         "COALESCE((SELECT NOT (ltrim(s.output, E' \\t\\r\\n`*') ILIKE 'lgtm%') FROM steps s
@@ -520,9 +520,9 @@ async fn apply_task(
 fn pr_text(task: &str, stat: &str, run_id: Uuid) -> (String, String) {
     let title: String = task.lines().next().unwrap_or("").chars().take(72).collect();
     let body = format!(
-        "{task}\n\n```\n{stat}\n```\n\n---\nCrew run `{run_id}`에서 에이전트 팀이 만든 변경입니다."
+        "{task}\n\n```\n{stat}\n```\n\n---\nCorvia run `{run_id}`에서 에이전트 팀이 만든 변경입니다."
     );
-    (format!("crew: {title}"), body)
+    (format!("corvia: {title}"), body)
 }
 
 #[derive(Serialize)]

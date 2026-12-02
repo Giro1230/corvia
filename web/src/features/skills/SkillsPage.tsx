@@ -337,7 +337,7 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
       {error && <Callout tone="error">{error}</Callout>}
       {result && !result.files && !inside && (
         <p className="text-xs text-muted-foreground">
-          저장소를 찾았습니다. 저장소를 열면 안의 SKILL.md를 보여줍니다. 서버에 <code>CREW_GITHUB_TOKEN</code>을 설정하면 SKILL.md 파일을 바로 찾습니다.
+          저장소를 찾았습니다. 저장소를 열면 안의 SKILL.md를 보여줍니다. 서버에 <code>CORVIA_GITHUB_TOKEN</code>을 설정하면 SKILL.md 파일을 바로 찾습니다.
         </p>
       )}
       {result && result.hits.length === 0 && <Callout>찾은 것이 없습니다.</Callout>}

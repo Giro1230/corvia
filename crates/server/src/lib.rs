@@ -1,4 +1,4 @@
-//! Crew server: REST API + static web. AGPL-3.0-only.
+//! Corvia server: REST API + static web. AGPL-3.0-only.
 mod agents;
 mod api;
 mod audit;
@@ -98,7 +98,7 @@ impl AppState {
     }
 }
 
-/// `CREW_SETUP_TOKEN` if given, else random.
+/// `CORVIA_SETUP_TOKEN` if given, else random.
 pub fn setup_token(from_env: Option<String>) -> std::sync::Arc<str> {
     from_env
         .filter(|t| !t.is_empty())

@@ -17,7 +17,7 @@ type Ctx = {
 
 const WorkspaceCtx = createContext<Ctx | null>(null)
 
-const WS_KEY = 'crew.workspace'
+const WS_KEY = 'corvia.workspace'
 
 export function WorkspaceProvider({ me, children }: { me: Me; children: ReactNode }) {
   const [wsId, setWsId] = useState(() => localStorage.getItem(WS_KEY) ?? '')
@@ -56,7 +56,7 @@ function InWorkspace({
   children: ReactNode
 }) {
   const base = `/w/${ws.id}`
-  const storeKey = `crew.office.${ws.id}`
+  const storeKey = `corvia.office.${ws.id}`
   const [officeId, setOfficeId] = useState(() => localStorage.getItem(storeKey) ?? '')
   const { data: offices } = useApi<Office[]>(`${base}/offices`)
   const office = offices?.find((o) => o.id === officeId) ?? offices?.[0]

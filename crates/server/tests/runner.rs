@@ -1,8 +1,8 @@
 //! Pair a runner over a real WebSocket, dispatch a task to it, report events back.
 mod common;
 use common::{call, setup_admin};
-use crew_core::protocol::{ApplyAction, CliInfo, ProjectInfo, RunEvent, RunnerMsg, ServerMsg};
-use crew_server::{app, AppState};
+use corvia_core::protocol::{ApplyAction, CliInfo, ProjectInfo, RunEvent, RunnerMsg, ServerMsg};
+use corvia_server::{app, AppState};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use sqlx::PgPool;
@@ -42,7 +42,7 @@ async fn send(ws: &mut Ws, m: &RunnerMsg) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn pair_dispatch_and_report(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let st = AppState::new(db.clone(), false, "t".into());
     let router = app(st.clone(), "/nonexistent");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -244,7 +244,7 @@ async fn pair_dispatch_and_report(db: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn project_review_and_apply(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let st = AppState::new(db.clone(), false, "t".into());
     let router = app(st.clone(), "/nonexistent");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -337,7 +337,7 @@ async fn project_review_and_apply(db: PgPool) {
     };
     assert_eq!(project.as_deref(), Some("app"));
     let changes = RunEvent::Changes {
-        branch: "crew/abcd1234".into(),
+        branch: "corvia/abcd1234".into(),
         base_branch: "main".into(),
         base_commit: "c0ffee".into(),
         stat: " hello.py | 1 +".into(),
@@ -356,7 +356,7 @@ async fn project_review_and_apply(db: PgPool) {
     let detail = wait_for(&router, &task_url, c, "review").await;
     assert_eq!(
         (detail["branch"].as_str(), detail["diff"].as_str()),
-        (Some("crew/abcd1234"), Some("+print('hello')"))
+        (Some("corvia/abcd1234"), Some("+print('hello')"))
     );
 
     // approve → runner gets Apply; a failed merge returns to review with the reason
@@ -429,7 +429,7 @@ async fn wait_for(
 
 #[sqlx::test(migrations = "./migrations")]
 async fn rerun_and_cancel(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let st = AppState::new(db.clone(), false, "t".into());
     let router = app(st.clone(), "/nonexistent");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -598,7 +598,7 @@ async fn start_with_runner(
     db: PgPool,
     projects: Vec<ProjectInfo>,
 ) -> (axum::Router, String, String, Ws) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let st = AppState::new(db, false, "t".into());
     let router = app(st.clone(), "/nonexistent");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -686,7 +686,7 @@ async fn project_pull_request(db: PgPool) {
         panic!()
     };
     let changes = RunEvent::Changes {
-        branch: "crew/x".into(),
+        branch: "corvia/x".into(),
         base_branch: "main".into(),
         base_commit: "c".into(),
         stat: " a | 1 +".into(),
@@ -727,7 +727,7 @@ async fn project_pull_request(db: PgPool) {
     };
     assert_eq!(
         (action, title.as_str()),
-        (ApplyAction::Pr, "crew: add hello")
+        (ApplyAction::Pr, "corvia: add hello")
     );
     assert!(body.contains("with details") && body.contains("a | 1 +") && body.contains(&run_id));
 
@@ -753,7 +753,7 @@ async fn project_pull_request(db: PgPool) {
         panic!()
     };
     let changes = RunEvent::Changes {
-        branch: "crew/y".into(),
+        branch: "corvia/y".into(),
         base_branch: "main".into(),
         base_commit: "c".into(),
         stat: String::new(),

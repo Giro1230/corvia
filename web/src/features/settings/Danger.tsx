@@ -23,7 +23,7 @@ export function Danger() {
   const { base, ws, me } = useWorkspace()
   const navigate = useNavigate()
   const gone = async () => {
-    localStorage.removeItem('crew.workspace')
+    localStorage.removeItem('corvia.workspace')
     await invalidate('/me')
     navigate('/', { replace: true })
   }

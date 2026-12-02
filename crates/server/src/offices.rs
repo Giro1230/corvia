@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use crew_core::agent::{passed, Agent};
+use corvia_core::agent::{passed, Agent};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -224,7 +224,7 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-const FORMAT: &str = "crew-office/1";
+const FORMAT: &str = "corvia-office/1";
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 struct SkillDoc {
@@ -285,7 +285,7 @@ async fn import(
     let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
     if req.format != FORMAT {
         return Err(bad(format!(
-            "Crew 오피스 파일이 아닙니다 (format: {FORMAT})"
+            "Corvia 오피스 파일이 아닙니다 (format: {FORMAT})"
         )));
     }
     if req.agents.len() > 30 || req.skills.len() > 50 {

@@ -8,7 +8,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::Response,
 };
-use crew_core::{
+use corvia_core::{
     agent::Agent,
     protocol::{ApplyAction, RunEvent, RunnerMsg, ServerMsg},
 };
@@ -118,7 +118,7 @@ pub async fn runner_ws(
 
     if let Some(code) = authz.strip_prefix("Pair ") {
         let name: String = headers
-            .get("x-crew-runner-name")
+            .get("x-corvia-runner-name")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("runner")
             .chars()

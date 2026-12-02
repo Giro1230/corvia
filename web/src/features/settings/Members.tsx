@@ -28,7 +28,7 @@ export function Members() {
       { method: 'DELETE', path: `${base}/members/${me.id}` },
       {
         onSuccess: async () => {
-          localStorage.removeItem('crew.workspace')
+          localStorage.removeItem('corvia.workspace')
           await invalidate('/me')
           navigate('/', { replace: true })
         },

@@ -18,7 +18,7 @@ export function Invite() {
   const join = useMutation({
     mutationFn: () => api<{ workspace_id: string }>('POST', `/invites/${token}/join`),
     onSuccess: async ({ workspace_id }) => {
-      localStorage.setItem('crew.workspace', workspace_id)
+      localStorage.setItem('corvia.workspace', workspace_id)
       await invalidate('/me')
       navigate('/', { replace: true })
     },
@@ -45,7 +45,7 @@ export function Invite() {
 
   const signup = async (f: Record<string, string>) => {
     await api('POST', `/invites/${token}/signup`, f)
-    localStorage.removeItem('crew.workspace') // a new account has only this one
+    localStorage.removeItem('corvia.workspace') // a new account has only this one
   }
   return (
     <AuthForm

@@ -6,7 +6,7 @@ export class ApiError extends Error {
   }
 }
 
-/** One call to the crew server. `path` is under `/api`. Errors carry the server's message. */
+/** One call to the corvia server. `path` is under `/api`. Errors carry the server's message. */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,

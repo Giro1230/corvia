@@ -17,7 +17,7 @@ pub struct SkillInfo {
     pub description: String,
 }
 
-/// A git repo the runner's owner allowed (`crew runner project add`).
+/// A git repo the runner's owner allowed (`corvia runner project add`).
 /// The server only ever refers to projects by name; the runner maps name -> path itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectInfo {

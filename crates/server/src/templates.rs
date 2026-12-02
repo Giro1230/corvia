@@ -1,6 +1,6 @@
 //! Office presets (team + skills), and seeding new workspaces with the dev office.
-//! The dev team files also drive `crew runner --local`.
-use crew_core::agent::{parse_agent, Agent};
+//! The dev team files also drive `corvia runner --local`.
+use corvia_core::agent::{parse_agent, Agent};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 

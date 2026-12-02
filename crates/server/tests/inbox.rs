@@ -1,7 +1,7 @@
 //! The inbox is derived from each task's latest run.
 mod common;
 use common::{call, setup_admin};
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
@@ -44,7 +44,7 @@ fn find<'a>(list: &'a Value, id: &str) -> &'a Value {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn inbox_flags_and_dismiss(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (cookie, ws) = setup_admin(&router, "t").await;
     let c = Some(cookie.as_str());

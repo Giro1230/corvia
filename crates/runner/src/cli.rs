@@ -1,5 +1,5 @@
 use crate::{exec, stream::Stream};
-use crew_core::agent::Agent;
+use corvia_core::agent::Agent;
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -83,7 +83,8 @@ mod tests {
 
     #[test]
     fn args_never_let_user_text_become_options() {
-        let mut a = crew_core::agent::parse_agent("r", "---\ncli: codex\nmodel: m\n---\n").unwrap();
+        let mut a =
+            corvia_core::agent::parse_agent("r", "---\ncli: codex\nmodel: m\n---\n").unwrap();
         let p = "--dangerously-bypass-approvals-and-sandbox";
         assert_eq!(
             command(&a, p, false).unwrap(),

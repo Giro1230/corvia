@@ -1,6 +1,6 @@
-# Crew — 오픈 소스 AI 에이전트 팀 기획서
+# Corvia — 오픈 소스 AI 에이전트 팀 기획서
 
-> 가칭 "Crew". 이름·캐릭터·비주얼은 자체 제작한다 (참고 제품의 시각 요소를 복제하지 않는다).
+> 이름은 **Corvia** (까마귀 속 Corvus에서. 2026-12-03 확정: 이전 가칭 Crew는 CrewAI와 겹쳐 바꿈). 이름·캐릭터·비주얼은 자체 제작한다 (참고 제품의 시각 요소를 복제하지 않는다).
 > 참고 제품 화면 분석: [reference/README.md](reference/README.md) (내부용, 공개 저장소 제외)
 > **방향: 오픈 소스로 공개하고, 셀프호스팅으로 먼저 완성한다. 사업화(호스팅 유료화)는 반응을 보고 나중에 판단한다.**
 
@@ -13,7 +13,7 @@
 - "설계는 A, 구현은 B, 리뷰는 C"처럼 모델별 강점을 섞고 싶은 사람
 
 ### 차별점
-| | 일반 에이전트 도구 | Crew |
+| | 일반 에이전트 도구 | Corvia |
 |---|---|---|
 | 모델 | 한 회사 모델 | **에이전트마다 다른 CLI/모델 혼합** |
 | 비용 | API 사용량 과금 | **사용자의 기존 구독 그대로** (API 키 불필요) |
@@ -47,9 +47,9 @@ SaaS지만 **AI CLI는 사용자 PC에서 실행**한다.
 - 그래서 사용자 PC에 **러너(runner)** 를 설치하고, 러너가 서버에 **바깥 방향으로** 연결해 작업을 받아 실행한다.
 
 ```
-[브라우저] ⇄ [Crew 클라우드: 계획 · 상태 · 기록 · 결제]
+[브라우저] ⇄ [Corvia 클라우드: 계획 · 상태 · 기록 · 결제]
                         ⇅ WebSocket (러너가 먼저 연결)
-              [사용자 PC: crew runner → claude / codex / agy]
+              [사용자 PC: corvia runner → claude / codex / agy]
 ```
 
 | 서버에 저장 | 서버에 저장하지 않음 |
@@ -61,7 +61,7 @@ SaaS지만 **AI CLI는 사용자 PC에서 실행**한다.
 ### 배포 형태
 | 형태 | 서버 위치 | 대상 | 시기 |
 |---|---|---|---|
-| **로컬 1인** | 내 PC (`crew server` + `crew runner` 동시 실행) | 개인 | MVP |
+| **로컬 1인** | 내 PC (`corvia server` + `corvia runner` 동시 실행) | 개인 | MVP |
 | **셀프호스팅** | 팀 서버 (`docker compose`) | 팀 | MVP 이후 |
 | **호스팅 클라우드** | 우리가 운영 | 설치가 귀찮은 사람 | 반응 보고 결정 |
 
@@ -100,14 +100,14 @@ SaaS지만 **AI CLI는 사용자 PC에서 실행**한다.
 
 ### 4.1 전체 구조 (모놀리식)
 
-서버는 **Rust 바이너리 하나** (`crew server`)가 API · WebSocket 허브 · 작업 큐 · React 정적 파일을 모두 맡는다.
-러너도 **같은 코드베이스의 같은 바이너리** (`crew runner`)로 배포한다.
+서버는 **Rust 바이너리 하나** (`corvia server`)가 API · WebSocket 허브 · 작업 큐 · React 정적 파일을 모두 맡는다.
+러너도 **같은 코드베이스의 같은 바이너리** (`corvia runner`)로 배포한다.
 
 ```mermaid
 flowchart LR
     B[브라우저<br/>React SPA]
 
-    subgraph Cloud[Crew 클라우드 · 단일 바이너리 crew server]
+    subgraph Cloud[Corvia 클라우드 · 단일 바이너리 corvia server]
         WEB[정적 파일<br/>rust-embed]
         API[REST API]
         AUTH[인증 · 세션<br/>GitHub/Google OAuth]
@@ -123,7 +123,7 @@ flowchart LR
 
     DB[(Postgres)]
 
-    subgraph PC[사용자 PC · crew runner]
+    subgraph PC[사용자 PC · corvia runner]
         CONN[WS 클라이언트<br/>러너 토큰]
         EXEC[실행기<br/>프로세스 · 타임아웃]
         WT[git worktree<br/>작업별 격리]
@@ -152,7 +152,7 @@ sequenceDiagram
     W->>S: POST /tasks {project, office, 내용}
     S->>S: Task 생성 · 큐에 등록
     S->>R: dispatch(run) via WS
-    R->>R: git worktree 생성 (crew/task-123)
+    R->>R: git worktree 생성 (corvia/task-123)
     R->>X: 팀장 CLI → 계획
     R-->>S: event: plan
     S-->>W: SSE: plan
@@ -225,7 +225,7 @@ flowchart LR
 | 순위 | 위치 | 시기 |
 |---|---|---|
 | 1 | 작업 생성 시 1회성 덮어쓰기 ("이번만 reviewer를 claude로") | R-2 ✅ (CLI · 모델) |
-| 2 | 프로젝트 저장소의 `.crew/agents/*.md` | 필요해지면 |
+| 2 | 프로젝트 저장소의 `.corvia/agents/*.md` | 필요해지면 |
 | 3 | 워크스페이스 DB (`agents`) | **MVP** |
 | 4 | 오피스 템플릿 기본값 (코드에 내장) | **MVP** |
 
@@ -253,7 +253,7 @@ local-project/
 ├── Dockerfile
 ├── .github/workflows/        # CI · 릴리스
 ├── crates/
-│   ├── crew/                 # 바이너리: `crew server` | `crew runner`
+│   ├── corvia/                 # 바이너리: `corvia server` | `corvia runner`
 │   ├── core/       (MIT)     # 서버·러너 공용
 │   │   ├── agent.rs          # 페르소나 · 스킬 → 프롬프트 조립
 │   │   ├── plan.rs           # 팀장 출력 파싱
@@ -382,8 +382,8 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
 - 결과: 3개 CLI 모두 한 번의 실행에서 호출 확인 (약 3분 20초)
 
 ### Step 1. 코드 구조 재편 + 러너 단독 실행 ✅
-- Cargo workspace: `crates/core`(MIT) · `crates/runner`(MIT) · `crates/crew`(바이너리), `LICENSE-MIT`
-- `crew runner --local "작업"` / `crew runner --scan`
+- Cargo workspace: `crates/core`(MIT) · `crates/runner`(MIT) · `crates/corvia`(바이너리), `LICENSE-MIT`
+- `corvia runner --local "작업"` / `corvia runner --scan`
 - GitHub Actions CI (fmt · clippy · test + gitleaks 시크릿 검사), `.gitignore`
 - 러너 실행기: `tokio::process`, 타임아웃 시 프로세스 종료 (기본 300초, 에이전트 `timeout:`으로 변경), 에이전트 `model:` 지원
 - 이벤트 콜백(`Plan` · `StepStart` · `StepDone`) — Step 3에서 그대로 WS로 전송
@@ -391,17 +391,17 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
 - **결과**: 단위 테스트 6개 통과, 실제 실행 확인 (claude 팀장 → claude coder → codex reviewer, 38초)
 - **계획과 달라진 점**
   - 프롬프트는 stdin이 아니라 인자로 전달 — `agy`가 stdin을 읽지 않음. 인자 한계(macOS ~1MB)에 닿으면 claude · codex만 stdin으로 전환
-  - `server` crate와 `crew server`, `LICENSE-AGPL`은 Step 2에서 서버 코드와 함께 추가 (빈 껍데기를 미리 만들지 않음)
+  - `server` crate와 `corvia server`, `LICENSE-AGPL`은 Step 2에서 서버 코드와 함께 추가 (빈 껍데기를 미리 만들지 않음)
 
 ### Step 2. 서버 골격 + 인증 + 워크스페이스 ✅
 - `crates/server`(AGPL): axum + Postgres + sqlx 마이그레이션 (`users` · `workspaces` · `memberships` · `sessions`)
-- `crew server` 서브커맨드 (`DATABASE_URL`, `CREW_ADDR`, `CREW_WEB_DIR`, `CREW_COOKIE_SECURE`), 시작 시 마이그레이션 자동 적용
+- `corvia server` 서브커맨드 (`DATABASE_URL`, `CORVIA_ADDR`, `CORVIA_WEB_DIR`, `CORVIA_COOKIE_SECURE`), 시작 시 마이그레이션 자동 적용
 - 첫 실행 시 관리자 계정 + 워크스페이스 생성 (동시 요청은 advisory lock으로 1건만 성공)
-  - **일회용 설정 토큰 필수**: 서버 시작 시 로그에 `/?setup=<토큰>` 출력 (`CREW_SETUP_TOKEN`으로 지정 가능). 설정 전 서버가 노출돼도 남이 관리자를 가져갈 수 없음
+  - **일회용 설정 토큰 필수**: 서버 시작 시 로그에 `/?setup=<토큰>` 출력 (`CORVIA_SETUP_TOKEN`으로 지정 가능). 설정 전 서버가 노출돼도 남이 관리자를 가져갈 수 없음
 - 로그인: argon2 비밀번호, 쿠키 세션(HttpOnly · SameSite=Lax, DB에는 토큰의 sha256만 저장), 없는 이메일도 같은 시간 소요
 - 테넌트 격리: 워크스페이스 API는 `Member` 추출기를 거쳐야만 접근, 멤버가 아니면 404
 - React(Vite + TS) 화면 3개: 첫 설정 / 로그인 / 빈 대시보드. 개발 중엔 Vite가 `/api`를 `:3000`으로 프록시
-- `Dockerfile`(웹 빌드 → Rust 빌드 → slim 런타임, 비루트 사용자), `docker-compose.yml`(DB 포트 기본 5433, `CREW_DB_PORT`로 변경)
+- `Dockerfile`(웹 빌드 → Rust 빌드 → slim 런타임, 비루트 사용자), `docker-compose.yml`(DB 포트 기본 5433, `CORVIA_DB_PORT`로 변경)
 - CI에 Postgres 서비스 + 웹 lint/build 추가
 - **결과**: 통합 테스트(설정 → 중복 설정 409 → 로그인 → 남의 워크스페이스 404 → 로그아웃) 통과
 - **미룬 것**
@@ -411,8 +411,8 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
   - `LICENSE-AGPL` 원문 파일 → 공개(Step 5.5) 전까지 추가
 
 ### Step 3. 러너 페어링 + 원격 실행 ✅
-- 페어링: 웹에서 8자리 코드 발급(10분, 1회용) → `crew runner login <서버 URL> <코드>` → 러너 토큰을 `~/.config/crew/runner.json`(권한 600)에 저장. `CREW_RUNNER_CONFIG`로 경로 변경 가능
-- `crew runner`: WS 연결(`Authorization: Bearer`), `hello`로 CLI · 스킬 보고, 끊기면 2초→30초 백오프로 재연결. 토큰이 폐기되면 재시도 없이 종료
+- 페어링: 웹에서 8자리 코드 발급(10분, 1회용) → `corvia runner login <서버 URL> <코드>` → 러너 토큰을 `~/.config/corvia/runner.json`(권한 600)에 저장. `CORVIA_RUNNER_CONFIG`로 경로 변경 가능
+- `corvia runner`: WS 연결(`Authorization: Bearer`), `hello`로 CLI · 스킬 보고, 끊기면 2초→30초 백오프로 재연결. 토큰이 폐기되면 재시도 없이 종료
 - 프로토콜 타입은 `crates/core/src/protocol.rs` (`RunnerMsg` · `ServerMsg` · `RunEvent`)
 - 서버: 작업 등록 → `runs` 큐 → 접속한 러너에 dispatch → 이벤트를 DB에 저장. 러너는 자기에게 배정된 실행 중인 run에만 쓸 수 있음
 - dispatch 전 대조: 러너에 없는 CLI의 에이전트는 팀에서 빼고 `notice`에 기록, orchestrator를 못 돌리면 즉시 실패
@@ -452,10 +452,10 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
 - 결과 diff를 웹에서 보기 → 승인 시 merge 또는 GitHub PR 생성
 - **완료 기준**: "기능 추가" 작업이 승인 후 브랜치에 반영됨
 - ✅ **완료**
-  - 프로젝트 허용 목록은 **러너에만**: `crew runner project add <폴더> [이름]` (git 저장소만), `list`, `remove`. 러너가 `hello`로 이름 · 경로 · 현재 브랜치 보고. 서버는 이름만 보내고 경로는 러너가 자기 설정에서 찾음
+  - 프로젝트 허용 목록은 **러너에만**: `corvia runner project add <폴더> [이름]` (git 저장소만), `list`, `remove`. 러너가 `hello`로 이름 · 경로 · 현재 브랜치 보고. 서버는 이름만 보내고 경로는 러너가 자기 설정에서 찾음
   - 프로젝트 작업은 그 프로젝트를 가진 러너에만 배정(꺼져 있으면 대기). 러너에 프로젝트가 없으면 즉시 실패
-  - 작업마다 `~/.local/share/crew/worktrees/<run>`에 worktree + `crew/<id>` 브랜치. CLI에 파일 수정 권한(claude `--permission-mode=acceptEdits`, codex `--sandbox=workspace-write`, agy `--mode=accept-edits`)은 이때만 부여
-  - 끝나면 Crew 이름으로 커밋 → diff(최대 300KB) · stat을 `Changes`로 보고 → 상태 `review`. 변경이 없으면 브랜치 삭제 후 `done`, 실패하면 worktree · 브랜치 정리
+  - 작업마다 `~/.local/share/corvia/worktrees/<run>`에 worktree + `corvia/<id>` 브랜치. CLI에 파일 수정 권한(claude `--permission-mode=acceptEdits`, codex `--sandbox=workspace-write`, agy `--mode=accept-edits`)은 이때만 부여
+  - 끝나면 Corvia 이름으로 커밋 → diff(최대 300KB) · stat을 `Changes`로 보고 → 상태 `review`. 변경이 없으면 브랜치 삭제 후 `done`, 실패하면 worktree · 브랜치 정리
   - 웹: 작업 입력 시 프로젝트 선택, 변경 사항(stat · 색칠된 diff), **반영**(원래 브랜치에 `merge --no-ff`) / **버리기**(브랜치 삭제). 상태 `review → applying → applied | rejected`
   - 반영은 사용자 저장소가 원래 브랜치이고 커밋 안 된 변경이 없을 때만. 실패 · 충돌 시 `merge --abort` 후 이유와 함께 `review`로 복귀. 러너가 끊기면 `applying`도 `review`로 복귀
   - **보안 수정**: 페르소나 · 모델이 CLI 옵션으로 해석되지 않게 프롬프트는 `--` 뒤에, 모델은 `--model=값`으로 전달 (자동 보안 리뷰 지적)
@@ -502,7 +502,7 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 - **오피스** = 워크스페이스 안의 팀. `offices` 테이블, 에이전트 이름은 오피스마다 고유, 작업은 오피스를 기록(없으면 첫 오피스). 기존 워크스페이스는 "개발 오피스"로 옮김
 - 프리셋 3종: **개발**(orchestrator · researcher · coder · reviewer), **문서**(orchestrator · researcher · writer · editor(검토)), **리서치**(orchestrator · searcher(agy) · analyst · critic(검토)) — `agents/`, `offices/docs/`, `offices/research/`의 md 파일
 - 새 오피스: 프리셋 / 지금 오피스 복제 / 빈 오피스(orchestrator만). 이름 바꾸기, 삭제(마지막 하나는 불가, 작업 기록은 남음)
-- **내보내기 · 가져오기**: 팀 + 팀이 쓰는 워크스페이스 스킬을 JSON 파일 하나(`crew-office/1`)로. 가져올 때 팀원은 편집과 같은 검증, orchestrator 필수, 이름이 겹치면 `(2)`, 기존 스킬은 덮어쓰지 않음
+- **내보내기 · 가져오기**: 팀 + 팀이 쓰는 워크스페이스 스킬을 JSON 파일 하나(`corvia-office/1`)로. 가져올 때 팀원은 편집과 같은 검증, orchestrator 필수, 이름이 겹치면 `(2)`, 기존 스킬은 덮어쓰지 않음
 - 에이전트 API는 `?office=`로 오피스 지정(없으면 기본 오피스), 디스패치는 작업의 오피스 팀을 실행
 - 웹: 팀 화면 위 오피스 선택 · 새로 만들기 · 이름 · 내보내기 · 가져오기 · 삭제, 작업 화면에서 "○○에 맡기기" 선택(워크스페이스별로 기억), 작업 상세에 오피스 이름
 - **계획과 달라진 점**: 내보내기는 `.md` 폴더 대신 JSON 파일 하나(브라우저에서 폴더/zip을 다루려면 의존성이 필요). **미룬 것**: 에이전트 수정 이력 보기 · 되돌리기(`agent_versions`), 작업별 1회성 설정 덮어쓰기
@@ -530,11 +530,11 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 
 #### 6-4 GitHub PR 생성 ✅
 - 확인 대기 변경에 세 번째 선택지 **PR 만들기**(작업 상세 · 수신함). 외부 공개 동작이라 버튼 + 확인 창에서만 실행
-- 러너: `crew/<id>` 브랜치 하나만 `origin`에 push(`refs/heads/x:refs/heads/x`) → `gh pr create`. 브랜치는 run id에서 러너가 만들고, 제목 · 본문은 `--title=값` 형태로 붙여 전달(옵션 주입 방지). 출력에서 PR 주소 추출
-- 서버: PR 제목은 `crew: <작업 첫 줄>`, 본문은 작업 + diff stat + run id. 상태 `pr`, 러너가 준 값이 공백 없는 `https://` 주소일 때만 `pr_url`로 저장(링크로 쓰이므로). PR 뒤 재실행 가능
+- 러너: `corvia/<id>` 브랜치 하나만 `origin`에 push(`refs/heads/x:refs/heads/x`) → `gh pr create`. 브랜치는 run id에서 러너가 만들고, 제목 · 본문은 `--title=값` 형태로 붙여 전달(옵션 주입 방지). 출력에서 PR 주소 추출
+- 서버: PR 제목은 `corvia: <작업 첫 줄>`, 본문은 작업 + diff stat + run id. 상태 `pr`, 러너가 준 값이 공백 없는 `https://` 주소일 때만 `pr_url`로 저장(링크로 쓰이므로). PR 뒤 재실행 가능
 - 러너 스캔에 `gh` 추가(설정 화면에 버전 표시)
 - 결과: 테스트 26개(push가 run 브랜치만 올리는지 · 원격 없음 · 잘못된 기준 브랜치, `gh` 인자, 서버 PR 흐름 · `javascript:` 주소 거부) 통과.
-  실제 실행: 로컬 bare 저장소를 origin으로, 기록만 하는 가짜 `gh`로 GitHub에 올리지 않고 확인 — claude가 수정 → PR 만들기 → 원격에 `crew/…`만 생김 · `gh`가 받은 인자 확인 · 로컬 main 그대로 · 화면에 PR 링크
+  실제 실행: 로컬 bare 저장소를 origin으로, 기록만 하는 가짜 `gh`로 GitHub에 올리지 않고 확인 — claude가 수정 → PR 만들기 → 원격에 `corvia/…`만 생김 · `gh`가 받은 인자 확인 · 로컬 main 그대로 · 화면에 PR 링크
 
 #### 6-3 작업 보드 + 수신함 ✅
 - **수신함은 테이블 없이 각 작업의 최신 run 상태에서 계산**(기획의 `inbox_items` 대신): 변경 승인 대기(`review`) · 실패 · 리뷰 미통과(마지막 검토 단계가 LGTM 아님) · 러너 필요(대기 중인데 맡을 러너가 꺼짐). 처리하거나 재실행하면 자동으로 사라지고, 실패 · 리뷰 미통과는 "확인함"(`runs.dismissed_at`)으로 숨김
@@ -542,7 +542,7 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 - **보드**: 대기 · 실행 중 · 확인 필요 · 완료 4칸, 읽기 전용(상태는 시스템이 바꿈). 카드에 상태 · 프로젝트 · 마지막 변경 시각
 - 상단 메뉴에 수신함 개수 배지. 작업 목록 폴링을 Shell 한 곳으로 모아 작업 · 보드 · 수신함 · 배지가 같은 데이터를 봄(처음엔 배지가 따로 폴링해 늦게 바뀌던 것을 고침)
 - 작업 상세에 리뷰 미통과 안내
-- 리뷰 통과 판정은 서버 SQL(`review_failed_sql!`)과 `crew_core::agent::passed`가 같은 규칙
+- 리뷰 통과 판정은 서버 SQL(`review_failed_sql!`)과 `corvia_core::agent::passed`가 같은 규칙
 - 결과: 통합 테스트 23개(리뷰 통과 · 미통과 판정, 러너 필요, 확인함 허용 · 거부, 재실행 후 확인함 초기화) 통과. 모든 상태의 작업을 넣어 브라우저에서 수신함 · 보드 · 배지 확인
 
 #### 6-2 리뷰 루프 + 재실행 / 취소 ✅
@@ -622,8 +622,8 @@ C 단계까지 끝낸 뒤 아직 안 한 기능을 차례로 한다. 항목마�
 - R-1: 에이전트를 저장할 때마다 DB 트리거가 그 버전의 설정을 `agent_versions`에 남긴다 (API · 프리셋 · 오피스 복제 · 가져오기 어느 길로 써도). 기존 에이전트는 지금 설정이 첫 버전. `GET /agents/{name}/versions`(최근 50개), `POST …/versions/{v}/restore`(그 설정을 새 버전으로 저장, 이력은 지우지 않음). 팀 화면 에이전트 편집 아래에 수정 이력: 버전마다 바뀐 항목(짧은 값은 `이전 → 이후`)과 시각, 되돌리기는 확인 창을 거친다.
 - R-2: 작업을 만들 때 `overrides: { 에이전트: { cli, model } }`를 보내면 `tasks.overrides`에 남고(재실행도 같은 설정), 러너에 보낼 때 오피스 팀 설정 위에 얹는다. CLI를 바꾸면 팀의 모델은 버린다(다른 CLI용이라서). 없는 에이전트 · 모르는 CLI · 옵션처럼 보이는 모델은 400. 작성 화면의 `이번만` 버튼이 팀원마다 CLI · 모델 칸을 열고, 작업 상세에 "이번 작업만: reviewer → claude"로 보인다. 페르소나 · 스킬은 덮어쓰지 않는다(필요해지면 같은 자리에 더함).
 - R-3: 한 계정에 5번 시도하면(첫 시도부터 15분 안) 그 계정 로그인을 15분 동안 막는다(429, 맞는 비밀번호도). 성공하면 셈을 지운다. 시도는 비밀번호 확인 전에 한 잠금 안에서 먼저 세어 동시 요청으로 5번을 넘지 못한다. IP가 아니라 계정으로 세는 건 프록시 뒤에서는 모든 요청이 프록시 주소이고 forwarded-for 헤더는 꾸밀 수 있어서다. 있는 계정만 세므로 기록은 사용자 수를 넘지 않고 아무것도 버릴 필요가 없다(보안 리뷰를 거쳐 정함: 크기 제한 + 버리기는 남의 잠금을 풀거나 모두를 막는 길이 됐다). 대가 둘: 6번 시도하면 그 이메일 계정이 있는지 알 수 있고, 남의 이메일을 알면 그 계정을 15분씩 잠글 수 있다. 서버 메모리에 두므로 재시작하면 잊는다(`ponytail:`, 서버를 여럿 띄우면 DB로).
-- R-4: worktree를 만들 때 `git worktree add --lock --reason "crew-runner <pid>"`로 잠근다. 러너가 서버에 (다시) 연결할 때, 아직 아무것도 실행하지 않은 그 순간에 등록된 저장소마다 우리 폴더(`~/.local/share/crew/worktrees/<run id>`)의 worktree를 찾아, 잠근 프로세스가 살아 있는 다른 러너가 아니면 worktree와 `crew/<id>` 브랜치를 지운다(확인 대기 중인 실행은 worktree가 이미 없어서 브랜치가 남는다). 잠긴 worktree도 지우도록 `remove --force --force`. 등록에서 빠진 저장소의 폴더는 남는다(`ponytail:`).
-- R-5: 스킬 가져오기 화면에 "GitHub에서 찾기". 서버가 api.github.com에만 묻는다(경로는 서버가 정하고 검색어는 퍼센트 인코딩한 값으로만, 리다이렉트 없음, 응답 5MB 이내). 서버에 `CREW_GITHUB_TOKEN`이 있으면 코드 검색으로 SKILL.md 파일을 바로 찾고, 없으면 저장소를 찾아(별 순) 저장소를 열면 기본 브랜치의 SKILL.md 목록을 보인다. 고르면 기존 가져오기(미리보기 → 저장)로 이어진다. 가져오기가 받지 않는 주소는 결과에서 뺀다. 한도에 걸리면 429와 토큰 안내. 서버 토큰이 비공개 저장소를 볼 수 있어도 결과는 공개 저장소만 보인다(검색 결과에서 비공개를 빼고, 저장소를 열 때 공개인지 먼저 확인. 보안 리뷰 지적). "설치"는 워크스페이스 스킬로 저장하는 것(작업과 함께 모든 러너로 감)이라 러너가 따로 설치하지 않는다.
+- R-4: worktree를 만들 때 `git worktree add --lock --reason "corvia-runner <pid>"`로 잠근다. 러너가 서버에 (다시) 연결할 때, 아직 아무것도 실행하지 않은 그 순간에 등록된 저장소마다 우리 폴더(`~/.local/share/corvia/worktrees/<run id>`)의 worktree를 찾아, 잠근 프로세스가 살아 있는 다른 러너가 아니면 worktree와 `corvia/<id>` 브랜치를 지운다(확인 대기 중인 실행은 worktree가 이미 없어서 브랜치가 남는다). 잠긴 worktree도 지우도록 `remove --force --force`. 등록에서 빠진 저장소의 폴더는 남는다(`ponytail:`).
+- R-5: 스킬 가져오기 화면에 "GitHub에서 찾기". 서버가 api.github.com에만 묻는다(경로는 서버가 정하고 검색어는 퍼센트 인코딩한 값으로만, 리다이렉트 없음, 응답 5MB 이내). 서버에 `CORVIA_GITHUB_TOKEN`이 있으면 코드 검색으로 SKILL.md 파일을 바로 찾고, 없으면 저장소를 찾아(별 순) 저장소를 열면 기본 브랜치의 SKILL.md 목록을 보인다. 고르면 기존 가져오기(미리보기 → 저장)로 이어진다. 가져오기가 받지 않는 주소는 결과에서 뺀다. 한도에 걸리면 429와 토큰 안내. 서버 토큰이 비공개 저장소를 볼 수 있어도 결과는 공개 저장소만 보인다(검색 결과에서 비공개를 빼고, 저장소를 열 때 공개인지 먼저 확인. 보안 리뷰 지적). "설치"는 워크스페이스 스킬로 저장하는 것(작업과 함께 모든 러너로 감)이라 러너가 따로 설치하지 않는다.
 - R-6a: 멤버 초대 · 역할. 소유자가 설정 → 멤버에서 역할(멤버 · 소유자)을 골라 초대 링크를 만든다. 링크는 한 번, 7일 동안 쓰이고, DB에는 토큰의 해시만 남아 만든 순간에만 보인다. 링크를 열면 로그인한 사람은 그 계정으로 들어가고, 아니면 그 자리에서 계정을 만든다(이미 있는 이메일이면 로그인 안내). 소유자는 역할을 바꾸고 멤버를 내보내며 안 쓴 링크를 취소한다. 누구나 스스로 나갈 수 있다. 마지막 소유자는 내려가거나 나갈 수 없다(행 잠금으로 동시 요청도 막음). 워크스페이스가 둘 이상이면 사이드바 위에서 고르고, 고른 것은 브라우저에 기억한다. 멤버는 지금처럼 워크스페이스의 모든 것을 쓴다. 역할로 갈리는 건 멤버 관리뿐이다(더 나눌 일이 생기면 `Member::owner()`를 거기에 건다).
   보안 리뷰 뒤 더한 것: 초대 링크는 만든 사람이 아직 소유자일 때만 쓰인다(내려가거나 나가면 그가 만든 링크는 죽는다). 러너는 연결 코드를 만든 사람을 기억해서, 멤버를 내보내면(스스로 나가도) 그가 연결한 러너를 끊고 지운다(실행 중이던 것은 실패 처리). 이 기록 전에 연결한 러너는 주인이 없어 그대로 남는다.
 - R-6b: 감사 로그. `/w/{ws}/…` 아래 GET이 아닌 요청이 성공하면 라우트 레이어가 한 줄 남긴다: 누가(`Member` 추출기가 채움), 무엇을(`PUT /agents/{name}`처럼 메서드 + 라우트), 경로 값(`{"name": "reviewer"}`), 언제. 요청 본문은 남기지 않는다(프롬프트 · 비밀번호가 들어갈 수 있어서). 바꾸지 않는 POST(스킬 가져오기 미리보기)는 뺀다. 초대로 들어온 것은 `join`으로 따로 남긴다. 설정 화면 아래 "기록"에서 소유자만 최근 200개를 본다. 지우거나 넘겨 보지는 않는다(`ponytail:`).

@@ -1,4 +1,4 @@
-//! Each project run works in its own git worktree on branch `crew/<id>`,
+//! Each project run works in its own git worktree on branch `corvia/<id>`,
 //! so agents never touch the user's checkout. Approval merges that branch.
 use crate::exec;
 use std::{
@@ -7,8 +7,13 @@ use std::{
 };
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
-/// Commits made by Crew carry this identity, not the user's.
-const IDENTITY: [&str; 4] = ["-c", "user.name=Crew", "-c", "user.email=crew@localhost"];
+/// Commits made by Corvia carry this identity, not the user's.
+const IDENTITY: [&str; 4] = [
+    "-c",
+    "user.name=Corvia",
+    "-c",
+    "user.email=corvia@localhost",
+];
 /// On every git call: no hooks, no fsmonitor, so config an agent (or anyone) wrote can't run code.
 const SAFE: [&str; 4] = [
     "-c",
@@ -71,7 +76,7 @@ pub fn valid_run_id(id: &str) -> bool {
 
 /// The branch of a run is derived here, never taken from a message.
 pub fn branch_name(run_id: &str) -> String {
-    format!("crew/{}", &run_id[..8])
+    format!("corvia/{}", &run_id[..8])
 }
 
 /// A branch name we are told about (the base) must be a plain, valid branch name.
@@ -96,10 +101,10 @@ pub async fn repo_root(path: &Path) -> Result<PathBuf, String> {
 
 /// Worktrees live outside the repo: CLIs (e.g. Claude Code) refuse to edit under `.git/`.
 fn worktrees_root() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share/crew/worktrees")
+    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share/corvia/worktrees")
 }
 
-/// New worktree on `crew/<id>` from the repo's current branch.
+/// New worktree on `corvia/<id>` from the repo's current branch.
 pub async fn prepare(repo: &Path, run_id: &str) -> Result<Worktree, String> {
     if !valid_run_id(run_id) {
         return Err(format!("invalid run id: {run_id}"));
@@ -192,7 +197,7 @@ pub async fn abandon(repo: &Path, wt: &Worktree) {
 }
 
 fn lock_reason() -> String {
-    format!("crew-runner {}", std::process::id())
+    format!("corvia-runner {}", std::process::id())
 }
 
 /// Removes worktrees of runs that were cut off (the connection dropped or the runner stopped
@@ -222,7 +227,7 @@ async fn sweep_in<'a>(root: &Path, repos: impl IntoIterator<Item = &'a PathBuf>)
             if !valid_run_id(id) {
                 continue;
             }
-            let owner = field("locked crew-runner ").map(str::trim);
+            let owner = field("locked corvia-runner ").map(str::trim);
             if let Some(pid) = owner.filter(|p| *p != me && p.chars().all(|c| c.is_ascii_digit())) {
                 let alive = exec::run("ps", &["-p".into(), pid.into()], GIT_TIMEOUT, None).await;
                 if alive.is_ok() {
@@ -404,7 +409,7 @@ mod tests {
 
     #[tokio::test]
     async fn worktree_review_merge_and_discard() {
-        let repo = std::env::temp_dir().join(format!("crew-git-{}", std::process::id()));
+        let repo = std::env::temp_dir().join(format!("corvia-git-{}", std::process::id()));
         std::fs::create_dir_all(&repo).unwrap();
         sh(&repo, "git init -q -b main && echo a > a.txt && git add . && git -c user.name=t -c user.email=t@t commit -qm init").await;
         let repo = repo_root(&repo).await.unwrap();
@@ -426,7 +431,7 @@ mod tests {
         std::fs::write(hooks.join("post-commit"), "#!/bin/sh\ntouch \"$0.ran\"\n").unwrap();
         sh(&hooks, "chmod +x post-commit").await;
         assert!(!repo.join("b.txt").exists());
-        let ch = finish(&repo, &wt, "crew: add b").await.unwrap().unwrap();
+        let ch = finish(&repo, &wt, "corvia: add b").await.unwrap().unwrap();
         assert!(ch.diff.contains("+hello") && ch.stat.contains("b.txt"));
         assert!(!hooks.join("post-commit.ran").exists());
         assert!(!wt.dir.exists());
@@ -455,7 +460,7 @@ mod tests {
         std::fs::write(wt.dir.join("c.txt"), "x").unwrap();
         finish(&repo, &wt, "c").await.unwrap().unwrap();
         discard(&repo, &r3).await.unwrap();
-        assert!(git(&repo, &["branch", "--list", "crew/*"])
+        assert!(git(&repo, &["branch", "--list", "corvia/*"])
             .await
             .unwrap()
             .is_empty());
@@ -466,7 +471,7 @@ mod tests {
 
     #[tokio::test]
     async fn sweep_removes_cut_off_runs_only() {
-        let base = std::env::temp_dir().join(format!("crew-sweep-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("corvia-sweep-{}", std::process::id()));
         let (repo, root) = (base.join("repo"), base.join("worktrees"));
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::create_dir_all(&root).unwrap();
@@ -480,7 +485,7 @@ mod tests {
         let (dead, live) = (rid(20), rid(21));
         for (id, pid) in [(&dead, 999_999), (&live, sleeper.id())] {
             let dir = root.join(id).display().to_string();
-            let reason = format!("crew-runner {pid}");
+            let reason = format!("corvia-runner {pid}");
             git(
                 &repo,
                 &[
@@ -507,7 +512,7 @@ mod tests {
         assert!(
             !root.join(&dead).exists() && root.join(&live).exists() && base.join("mine").exists()
         );
-        let branches = git(&repo, &["branch", "--list", "crew/*"]).await.unwrap();
+        let branches = git(&repo, &["branch", "--list", "corvia/*"]).await.unwrap();
         assert!(!branches.contains(&branch_name(&dead)) && branches.contains(&branch_name(&live)));
 
         sleeper.kill().unwrap();
@@ -518,13 +523,13 @@ mod tests {
 
     #[test]
     fn pr_args_keep_user_text_as_values() {
-        let args = pr_args("crew/12345678", "main", "--web", "-x body");
+        let args = pr_args("corvia/12345678", "main", "--web", "-x body");
         assert_eq!(
             args,
             [
                 "pr",
                 "create",
-                "--head=crew/12345678",
+                "--head=corvia/12345678",
                 "--base=main",
                 "--title=--web",
                 "--body=-x body"
@@ -534,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn push_only_the_run_branch() {
-        let root = std::env::temp_dir().join(format!("crew-push-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("corvia-push-{}", std::process::id()));
         let (repo, remote) = (root.join("repo"), root.join("remote.git"));
         std::fs::create_dir_all(&repo).unwrap();
         sh(&root, "git init -q --bare remote.git").await;

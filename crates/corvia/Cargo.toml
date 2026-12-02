@@ -1,13 +1,13 @@
 [package]
-name = "crew"
+name = "corvia"
 version.workspace = true
 edition.workspace = true
-license = "AGPL-3.0-only" # links crew-server
+license = "AGPL-3.0-only" # links corvia-server
 
 [dependencies]
-crew-server.workspace = true
+corvia-server.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
-crew-runner.workspace = true
+corvia-runner.workspace = true
 tokio = { workspace = true, features = ["net"] }
 axum = "0.8.9"
-crew-core = { version = "0.1.0", path = "../core" }
+corvia-core = { version = "0.1.0", path = "../core" }

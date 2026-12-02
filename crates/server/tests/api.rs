@@ -1,7 +1,7 @@
-//! Needs Postgres: DATABASE_URL=postgres://crew:crew@127.0.0.1:5433/crew (docker compose up -d db)
+//! Needs Postgres: DATABASE_URL=postgres://corvia:corvia@127.0.0.1:5433/corvia (docker compose up -d db)
 mod common;
 use common::call;
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::json;
 use sqlx::PgPool;
 

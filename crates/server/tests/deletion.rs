@@ -1,6 +1,6 @@
 mod common;
 use common::{call, setup_admin};
-use crew_server::{app, AppState};
+use corvia_server::{app, AppState};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -8,7 +8,7 @@ use sqlx::PgPool;
 /// can't leave a workspace with members but no owner.
 #[sqlx::test(migrations = "./migrations")]
 async fn delete_workspace_and_accounts(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (owner, ws) = setup_admin(&router, "t").await;
     let a = Some(owner.as_str());
@@ -102,7 +102,7 @@ async fn delete_workspace_and_accounts(db: PgPool) {
 /// The only member deletes the account: the workspace goes with it.
 #[sqlx::test(migrations = "./migrations")]
 async fn sole_member_takes_workspace(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (owner, _) = setup_admin(&router, "t").await;
     let r = call(
@@ -125,7 +125,7 @@ async fn sole_member_takes_workspace(db: PgPool) {
 /// hand over first, so the workspace never ends up with members but no owner.
 #[sqlx::test(migrations = "./migrations")]
 async fn owners_leaving_at_once_keep_one(db: PgPool) {
-    crew_server::prepare(&db).await.unwrap();
+    corvia_server::prepare(&db).await.unwrap();
     let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
     let (owner, ws) = setup_admin(&router, "t").await;
     let mut cookies = vec![owner];

@@ -1,5 +1,5 @@
 [package]
-name = "crew-core"
+name = "corvia-core"
 version.workspace = true
 edition.workspace = true
 license = "MIT"
