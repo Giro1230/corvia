@@ -3,7 +3,7 @@
 @import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 
 /* "Night office": a dark, quiet app where only live work glows (lamp),
-   and what the user must do is mint. See PLAN.md 4.8. */
+   and what the user must do is mint. See DESIGN.md. */
 :root {
   color-scheme: dark;
   --radius: 0.625rem;

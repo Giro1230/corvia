@@ -141,7 +141,7 @@ cd web && npm install && npm run dev   # http://localhost:5173, /api는 :3000으
 - 서버 데이터는 `useApi(경로)`로 읽고 `useSend`로 바꿉니다. 쿼리 키는 API 경로라서, 경로를 무효화하면 그 아래 데이터가 모두 새로 고쳐집니다.
 - 공용 부품은 `components/`, shadcn 컴포넌트는 `components/ui/`(`npx shadcn add <이름>`으로 추가), 색 · 글꼴 토큰은 `src/styles.css`에 있습니다.
 
-구조와 디자인 기준은 [PLAN.md 4.8](PLAN.md#48-웹-아키텍처-2026-12-02-재구성)에 정리되어 있습니다.
+구조는 [PLAN.md 4.8](PLAN.md#48-웹-아키텍처-2026-12-02-재구성), 디자인 기준은 [DESIGN.md](DESIGN.md)에 정리되어 있습니다.
 
 테스트 (Postgres 필요):
 
