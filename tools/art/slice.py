@@ -8,7 +8,8 @@
    and stands on the same baseline (frames of one animation stay aligned). A sheet that
    must match another (character act frames) is scaled by one reference figure instead.
 4. Shrinks each cell to the sheet's pixel size: every art pixel takes the most common
-   palette colour among samples of its source block.
+   palette colour among samples of its source block, except that the outline colour wins
+   with a third of the samples, so one-pixel eyes and outlines are kept.
 
 Writes art/cells/<sheet>/<name>.png, meta.json (the scale) and _preview.png (x4, for a look).
 """
@@ -17,7 +18,7 @@ import json
 import sys
 from collections import Counter
 
-from common import CELLS, SHEETS, palette, read_png, write_png
+from common import CELLS, OUTLINE, SHEETS, palette, read_png, write_png
 
 SAMPLES = 3  # samples per axis inside each source block
 
@@ -92,7 +93,12 @@ def main(sheet, path):
                         if ox <= x < ox + cw and oy <= y < oy + ch and 0 <= x < w and 0 <= y < h and opaque[y][x]:
                             votes[nearest(px[y][x][:3])] += 1
                 total = sum(votes.values())
-                row.append(votes.most_common(1)[0][0] + (255,) if total * 2 >= n else (0, 0, 0, 0))
+                if total * 2 < n:
+                    row.append((0, 0, 0, 0))
+                elif votes[OUTLINE] * 3 >= n:  # thin dark lines (outlines, eyes) survive the shrink
+                    row.append(OUTLINE + (255,))
+                else:
+                    row.append(votes.most_common(1)[0][0] + (255,))
             img.append(row)
         rows_used = [y for y, r in enumerate(img) if any(p[3] for p in r)]
         heights[name] = len(rows_used) and rows_used[-1] - rows_used[0] + 1

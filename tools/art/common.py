@@ -90,8 +90,14 @@ for _c in ("c1", "c2", "c3", "c4"):
     SHEETS[f"{_c}-act"] = (4, 4, 40, _char_act(_c), "character", (f"{_c}-walk", f"{_c}.stand.front.0", f"{_c}.shake.front.0"))
 
 
+# characters use only what they wear: outline, trousers (night 1-3), paper, skin and the grey ramp,
+# so grey hair never snaps to a bluish wall or metal colour
+CHARACTER = ["0b0f13", "141b22", "1f2a33", "2c3a45", "efe7d8", "f1c7a0", "d39a6f", "8d5b3e"] + GREYS
+OUTLINE = rgb("0b0f13")
+
+
 def palette(kind):
-    return [rgb(h) for h in (SCENE + GREYS if kind == "character" else SCENE)]
+    return [rgb(h) for h in (CHARACTER if kind == "character" else SCENE)]
 
 
 # ---- PNG: 8-bit, non-interlaced; reads grey, RGB, RGBA and indexed; writes RGBA ----
