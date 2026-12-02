@@ -276,7 +276,17 @@ async fn delete_account(
     }
     st.logins.clear(&key);
     let mut tx = st.db.begin().await?;
-    // workspaces where I am the last owner, locked so no one joins or leaves meanwhile
+    // Lock the owner rows of every workspace I own, as removing a member does (`not_last_owner`),
+    // so two owners deleting their accounts at once can't each count on the other staying.
+    sqlx::query(
+        "SELECT 1 FROM memberships WHERE role = 'owner' AND workspace_id IN
+            (SELECT workspace_id FROM memberships WHERE user_id = $1 AND role = 'owner')
+         ORDER BY workspace_id, user_id FOR UPDATE",
+    )
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?;
+    // workspaces where I am the last owner (read after the lock, so it sees the other's commit)
     let sole: Vec<(Uuid, String, i64)> = sqlx::query_as(
         "SELECT w.id, w.name, (SELECT count(*) FROM memberships x WHERE x.workspace_id = w.id AND x.user_id <> $1)
          FROM memberships m JOIN workspaces w ON w.id = m.workspace_id

@@ -120,3 +120,64 @@ async fn sole_member_takes_workspace(db: PgPool) {
         .unwrap();
     assert_eq!(n, 0);
 }
+
+/// Two owners delete their accounts at once while a member remains: one goes, the other must
+/// hand over first, so the workspace never ends up with members but no owner.
+#[sqlx::test(migrations = "./migrations")]
+async fn owners_leaving_at_once_keep_one(db: PgPool) {
+    crew_server::prepare(&db).await.unwrap();
+    let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
+    let (owner, ws) = setup_admin(&router, "t").await;
+    let mut cookies = vec![owner];
+    for (email, role) in [("b@x.io", "owner"), ("c@x.io", "member")] {
+        let t = call(
+            &router,
+            "POST",
+            &format!("/api/w/{ws}/invites"),
+            Some(&cookies[0]),
+            Some(json!({ "role": role })),
+        )
+        .await
+        .2["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let body = json!({"email": email, "name": email, "password": "long enough"});
+        cookies.push(
+            call(
+                &router,
+                "POST",
+                &format!("/api/invites/{t}/signup"),
+                None,
+                Some(body),
+            )
+            .await
+            .1
+            .unwrap(),
+        );
+    }
+    let (a, b) = tokio::join!(
+        call(
+            &router,
+            "DELETE",
+            "/api/me",
+            Some(&cookies[0]),
+            Some(json!({"password": "correct horse"}))
+        ),
+        call(
+            &router,
+            "DELETE",
+            "/api/me",
+            Some(&cookies[1]),
+            Some(json!({"password": "long enough"}))
+        ),
+    );
+    let mut codes = [a.0, b.0];
+    codes.sort();
+    assert_eq!(codes, [204, 409]);
+    let owners: i64 = sqlx::query_scalar("SELECT count(*) FROM memberships WHERE role = 'owner'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(owners, 1);
+}
