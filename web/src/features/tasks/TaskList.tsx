@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { StatusDot } from '@/components/StatusBadge'
 import { ago, cn, firstLine } from '@/lib/utils'
 import type { TaskRow } from '@/lib/types'
-import { need, NEED_LABEL } from '@/needs'
+import { need, NEED_LABEL } from '@/features/inbox/need'
 import { STATUS } from './status'
 
 export function TaskList({ tasks, selected }: { tasks?: TaskRow[]; selected?: string }) {

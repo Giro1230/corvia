@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, type Library, type WorkspaceSkill } from './api'
 import { errorText, navigate, usePoll } from './hooks'
 import { Link } from './Link'
-import { ago } from './needs'
+import { ago } from '@/lib/utils'
 
 const GITHUB_SEARCH = 'https://github.com/search?q=path%3A**%2FSKILL.md&type=code'
 

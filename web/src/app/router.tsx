@@ -27,9 +27,9 @@ export const router = createBrowserRouter([
         children: [
           { index: true, lazy: page(() => import('@/features/tasks/TasksPage'), 'TasksPage') },
           { path: 'tasks/:taskId', lazy: page(() => import('@/features/tasks/TasksPage'), 'TasksPage') },
-          { path: 'office', lazy: legacy('OfficePage') },
-          { path: 'board', lazy: legacy('BoardPage') },
-          { path: 'inbox', lazy: legacy('InboxPage') },
+          { path: 'office', lazy: page(() => import('@/features/office/OfficePage'), 'OfficePage') },
+          { path: 'board', lazy: page(() => import('@/features/board/BoardPage'), 'BoardPage') },
+          { path: 'inbox', lazy: page(() => import('@/features/inbox/InboxPage'), 'InboxPage') },
           { path: 'team/:name?', lazy: legacy('TeamPage') },
           { path: 'skills/:name?', lazy: legacy('SkillsPage') },
           { path: 'settings', lazy: legacy('SettingsPage') },

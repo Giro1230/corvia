@@ -21,7 +21,7 @@ import { useTasks } from '@/features/tasks/api'
 import { api } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
-import { need } from '@/needs'
+import { need } from '@/features/inbox/need'
 import { useWorkspace } from './workspace'
 
 type Item = { to: string; label: string; icon: LucideIcon; also?: string }

@@ -1,4 +1,4 @@
-import type { TaskRow } from './api'
+import type { TaskRow } from '@/lib/types'
 
 /** Why a task needs the user, if it does. Derived from its latest run. */
 export type Need = 'approve' | 'failed' | 'review_failed' | 'waiting_runner'
@@ -17,14 +17,4 @@ export const NEED_LABEL: Record<Need, string> = {
   failed: '실패',
   review_failed: '리뷰 미통과',
   waiting_runner: '러너 필요',
-}
-
-export const firstLine = (s: string) => s.split('\n')[0].slice(0, 80)
-
-export function ago(epoch: number) {
-  const s = Math.round(Date.now() / 1000 - epoch)
-  if (s < 60) return '방금'
-  if (s < 3600) return `${Math.floor(s / 60)}분 전`
-  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`
-  return new Date(epoch * 1000).toLocaleDateString()
 }
