@@ -56,14 +56,20 @@ def _char_act(c):
 # name: (columns, rows, output cell px, cell names in reading order, palette, how to scale)
 # how to scale: None = the drawings of all cells together fit the cell;
 #   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
-#   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there
+#   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there;
+#   {name: width} = each item is scaled on its own to that many px wide ("*" for the rest)
 SHEETS = {
     "o01": (5, 4, 48, [
         "desk", "chair.back", "chair.front", "monitor", "keyboard",
         "laptop", "lamp.off", "lamp.on", "mug", "papers",
         "table.round", "chair.side", "bookcase", "plant.big", "plant.small",
         "trash", "whiteboard", "printer", "cabinet", "water.cooler",
-    ], "scene", None),
+    ], "scene", {  # real widths in art px, next to a 32px-tall character
+        "desk": 46, "chair.back": 18, "chair.front": 18, "monitor": 20, "keyboard": 14,
+        "laptop": 14, "lamp.off": 12, "lamp.on": 12, "mug": 6, "papers": 10,
+        "table.round": 34, "chair.side": 16, "bookcase": 26, "plant.big": 22, "plant.small": 10,
+        "trash": 10, "whiteboard": 32, "printer": 18, "cabinet": 18, "water.cooler": 13,
+    }),
     "o02": (4, 4, 32, [
         "floor.wood.0", "floor.wood.1", "floor.carpet.0", "floor.carpet.1",
         "wall.0", "wall.1", "window.0", "window.1",
