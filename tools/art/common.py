@@ -59,19 +59,14 @@ def _char_act(c):
 #   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
 #   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there;
 #   "tile" = each whole cell, edge to edge, becomes one tile;
-#   {name: width} = each item is scaled on its own to that many px wide ("*" for the rest)
+#   "cell" = each cell is shrunk as a whole (sheets drawn on one pixel grid, items at real size)
 SHEETS = {
     "o01": (5, 4, 48, [
         "desk", "chair.back", "chair.front", "monitor", "keyboard",
         "laptop", "lamp.off", "lamp.on", "mug", "papers",
         "table.round", "chair.side", "bookcase", "plant.big", "plant.small",
         "trash", "whiteboard", "printer", "cabinet", "water.cooler",
-    ], "scene", {  # real widths in art px, next to a 32px-tall character
-        "desk": 46, "chair.back": 18, "chair.front": 18, "monitor": 20, "keyboard": 14,
-        "laptop": 14, "lamp.off": 12, "lamp.on": 12, "mug": 6, "papers": 10,
-        "table.round": 34, "chair.side": 16, "bookcase": 26, "plant.big": 22, "plant.small": 10,
-        "trash": 10, "whiteboard": 32, "printer": 18, "cabinet": 18, "water.cooler": 13,
-    }),
+    ], "scene", "cell"),
     "o02": (4, 4, 32, [
         "floor.wood.0", "floor.wood.1", "floor.carpet.0", "floor.carpet.1",
         "wall.0", "wall.1", "window.0", "window.1",
@@ -83,12 +78,7 @@ SHEETS = {
         "counter", "fridge", "rug", "floor.lamp",
         "plant.tall", "vending", "beanbag", "side.table",
         "tv", "shelf.low", "umbrella.stand", "magazines",
-    ], "scene", {
-        "sofa": 44, "armchair": 26, "coffee.table": 30, "counter.coffee": 40,
-        "counter": 40, "fridge": 22, "rug": 46, "floor.lamp": 14,
-        "plant.tall": 24, "vending": 26, "beanbag": 22, "side.table": 14,
-        "tv": 34, "shelf.low": 30, "umbrella.stand": 10, "magazines": 12,
-    }),
+    ], "scene", "cell"),
     "i01": (4, 4, 20, [
         "paper", "bubble", "think", "read",
         "edit", "run", "pass", "reject",

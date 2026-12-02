@@ -39,8 +39,8 @@ def main():
         slicer.CELLS = pack.CELLS = tmp / "cells"
         pack.ATLAS = tmp / "atlas"
 
-        # o01: each item gets its own width; the chair (cell 1) is 52 art px wide, so it pokes
-        # 20 source px into the desk's cell and the next one, and must stay out of both
+        # o01: cells shrink as a whole (10 source px = 1 art px), so items keep their drawn size; the chair
+        # (cell 1) is 52 art px wide, pokes 20 source px into the desk's cell and must stay out of it
         shapes = [(30, 20, (122, 82, 54)), (52, 20, (91, 107, 120))] + [(30, 20, (122, 82, 54))] * 18
         fake_sheet(tmp / "o01.png", 5, 4, 480, shapes)
         slicer.main("o01", tmp / "o01.png")
@@ -48,11 +48,11 @@ def main():
         _, _, desk = common.read_png(tmp / "cells/o01/desk.png")
         solid = box(desk)
         xs, ys = {x for x, _ in solid}, {y for _, y in solid}
-        assert max(xs) - min(xs) + 1 == 46, len(xs)  # the desk's own width, not the sheet's scale
+        assert (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1) == (30, 20), (len(xs), len(ys))  # as drawn
         assert max(ys) == 47 and abs((min(xs) + max(xs)) / 2 - 23.5) <= 1
         assert {desk[y][x][:3] for x, y in solid} == {common.rgb("7a5236")}, "wood only: no chair, no pink"
         chair = box(common.read_png(tmp / "cells/o01/chair.back.png")[2])
-        assert max(x for x, _ in chair) - min(x for x, _ in chair) + 1 == 18
+        assert chair and {x for x, _ in chair} == set(range(48)), "the chair is whole (cut at its own cell)"
 
         # c1-act is drawn at another size; its standing frame is scaled to the walk sheet's height
         fake_sheet(tmp / "c1-walk.png", 4, 4, 400, [(16, 28, (154, 154, 154))] * 16)

@@ -9,8 +9,8 @@
 3. Scales the cells. By default one box around the drawings of all cells, so every cell is
    scaled the same and stands on the same baseline (frames of one animation stay aligned).
    A sheet that must match another (character act frames) is scaled by one reference figure.
-   A scene sheet with per-item widths scales each item to its own width (the generator draws
-   every item as big as its cell, so a mug would come out as wide as a desk).
+   A scene sheet drawn on one pixel grid ("cell") is shrunk cell by cell at the grid's own scale,
+   so a mug and a desk keep the same pixel size (scaling items one by one made the mug chunky).
 4. Shrinks each cell to the sheet's pixel size: every art pixel takes the most common
    palette colour among samples of its source block, except that the outline colour wins
    with a third of the samples, so one-pixel eyes and outlines are kept.
@@ -95,12 +95,10 @@ def main(sheet, path):
     local = [b and (b[0] - corner[i][0], b[1] - corner[i][1], b[2] - corner[i][0], b[3] - corner[i][1]) for i, b in enumerate(boxes)]
     if scaling == "tile":
         fit = [(cw / out, cw / 2, ch)] * len(names)
-    elif isinstance(scaling, dict):
-        # scene items drawn to fill their cells: each gets its real width in art px
-        fit = []
-        for i, (name, b) in enumerate(zip(names, local)):
-            width = scaling.get(name, scaling.get("*"))
-            fit.append(b and ((b[2] - b[0]) / width, (b[0] + b[2]) / 2, b[3]))
+    elif scaling == "cell":
+        # the sheet is drawn on one pixel grid with items at their real size: shrink each cell
+        # as a whole, so every item keeps the same pixel size; only its bottom moves to the baseline
+        fit = [b and (cw / out, (b[0] + b[2]) / 2, b[3]) for b in local]
     else:
         if isinstance(scaling, tuple):
             # match another sheet: my reference figure gets that sheet's figure height, and anchors the cells
