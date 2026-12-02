@@ -9,6 +9,14 @@ import { atlas, draw, lookSheet, type Atlas } from './sprites'
 
 const SPEED = 40 // art px per second
 const LAMP = '#f2c66d'
+/** The icon for what someone is doing, from their activity line (a CLI tool line starts with ▸). */
+function iconOf(activity: string) {
+  if (!activity.startsWith('▸')) return activity === '작업을 나누는 중' ? 'think' : 'bubble'
+  const tool = activity.slice(1).trim().toLowerCase()
+  if (/^(\$|bash|shell|run|exec|command)/.test(tool)) return 'run'
+  if (/^(edit|write|patch|replace|create|multiedit|apply)/.test(tool)) return 'edit'
+  return 'read'
+}
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** One person's state between frames. */
@@ -85,11 +93,13 @@ export default function Scene({
       const dpr = devicePixelRatio || 1
       const avail = c.parentElement!.clientWidth
       const s = Math.max(1, Math.floor((avail * dpr) / W))
-      const css = s >= 2 ? s / dpr : avail / W
-      scale.current = { s, css }
-      c.width = W * s
-      c.height = H * s
-      c.style.width = `${W * css}px`
+      // below 2x the CSS width follows the container, so a scrollbar coming and going can't loop this
+      c.style.width = s >= 2 ? `${(W * s) / dpr}px` : '100%'
+      if (c.width !== W * s) {
+        c.width = W * s // (setting it clears the canvas, so only when it changes)
+        c.height = H * s
+      }
+      scale.current.s = s
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -107,6 +117,7 @@ export default function Scene({
       if (head) seats.set(head.name, HEAD)
       for (const [name, seat] of seats) move(walkers.current, name, seat, busy.get(name), taken, dt, t / 1000, seats)
       for (const name of walkers.current.keys()) if (!seats.has(name)) walkers.current.delete(name)
+      scale.current.css = c.clientWidth / W || 1
       paint(g, a, scale.current, t / 1000, now.current.agents, others, busy, walkers.current, hover.current)
       raf = requestAnimationFrame(frame)
     }
@@ -301,27 +312,56 @@ function paint(
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   // front to back; a tag that would cover one already placed moves up above it
-  const placed: { x0: number; x1: number; y: number }[] = []
+  const placed: { x0: number; x1: number; top: number; bottom: number }[] = []
   const lh = px * 1.6
   for (const [name, w] of [...walkers].sort((p, q) => q[1].y - p[1].y)) {
-    const on = busy.has(name)
+    const job = busy.get(name)
+    const on = !!job
     if (!on && name !== hovered) continue
-    const tw = g.measureText(name).width + px
+    // under the pointer, a working tag also says what they are doing
+    const full = job && name === hovered ? `${name} · ${job.activity.replace(/^▸\s*/, '')}` : name
+    const text = full.length > 40 ? `${full.slice(0, 39)}…` : full
+    const tw = g.measureText(text).width + px
+    const x = Math.min(W - tw / 2, Math.max(tw / 2, w.x)) // keep long hover tags inside the room
     let y = w.y - (w.path.length === 0 && w.at.pose === 'type' ? 64 : 38) // at a desk: above the monitor
+    const up = job ? 23 : 0 // room for the icon bubble above the tag
     for (let moved = true; moved; ) {
       moved = false
       for (const p of placed)
-        if (p.x0 < w.x + tw / 2 && w.x - tw / 2 < p.x1 && Math.abs(p.y - y) < lh - 0.01) {
-          y = p.y - lh
+        if (p.x0 < x + tw / 2 && x - tw / 2 < p.x1 && y - lh / 2 - up < p.bottom - 0.01 && p.top < y + lh / 2 - 0.01) {
+          y = p.top - lh / 2
           moved = true
         }
     }
-    placed.push({ x0: w.x - tw / 2, x1: w.x + tw / 2, y })
+    placed.push({ x0: x - tw / 2, x1: x + tw / 2, top: y - lh / 2 - up, bottom: y + lh / 2 })
+    // what they are doing, as an icon over the tag (bobbing a pixel unless motion is reduced)
+    // on a dark bubble so a brown book still shows over a brown table
+    if (job) {
+      const bottom = Math.round(y - px * 0.75 - 2 + (still_ ? 0 : Math.sin(t * 3 + w.phase)))
+      g.fillStyle = 'rgba(14,19,23,0.85)'
+      g.beginPath()
+      g.roundRect(w.x - 12, bottom - 22, 24, 22, 5)
+      g.fill()
+      draw(g, a, iconOf(job.activity), w.x, bottom - 1)
+    }
     g.fillStyle = on ? LAMP : 'rgba(14,19,23,0.85)'
     g.beginPath()
-    g.roundRect(w.x - tw / 2, y - px * 0.75, tw, px * 1.5, px * 0.75)
+    g.roundRect(x - tw / 2, y - px * 0.75, tw, px * 1.5, px * 0.75)
     g.fill()
     g.fillStyle = on ? '#0e1317' : '#e4eaef'
-    g.fillText(name, w.x, y + px * 0.05)
+    g.fillText(text, x, y + px * 0.05)
+  }
+
+  // dozing in the lounge: a small z drifts up (DESIGN.md 5: the zzz icon breaks when shrunk)
+  if (!still_) {
+    g.font = '600 7px Pretendard, system-ui, sans-serif'
+    g.fillStyle = '#c9d4de'
+    for (const w of walkers.values())
+      if (w.path.length === 0 && !w.act && w.at.pose === 'doze') {
+        const k = (t * 0.6 + w.phase) % 1
+        g.globalAlpha = 1 - k
+        g.fillText('z', w.x + 6 + k * 4, w.y - 26 - k * 8)
+      }
+    g.globalAlpha = 1
   }
 }
