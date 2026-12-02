@@ -6,7 +6,6 @@ import { Inbox } from '@/Inbox'
 import { Office } from '@/Office'
 import { Settings } from '@/Settings'
 import { Skills } from '@/Skills'
-import { Tasks } from '@/Tasks'
 import { Team } from '@/Team'
 import { useTasks } from '@/features/tasks/api'
 import { invalidate } from '@/lib/query'
@@ -29,10 +28,6 @@ function useLegacy() {
 // legacy.css applies only inside `.legacy`
 const L = ({ children }: { children: ReactNode }) => <div className="legacy">{children}</div>
 
-export function TasksPage() {
-  const p = useLegacy()
-  return <L><Tasks {...p} taskId={useParams().taskId} /></L>
-}
 export function OfficePage() {
   return <L><Office {...useLegacy()} /></L>
 }

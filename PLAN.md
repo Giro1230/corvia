@@ -586,12 +586,13 @@ UI 개선과 기능 8가지를 모두 하기로 하고, 의존 관계와 체감 
 | 순서 | 항목 |
 |---|---|
 | W-1 ✅ | 기반: Tailwind · shadcn/ui · Pretendard · React Router · TanStack Query, 새 폴더 구조, 사이드바 레이아웃, 첫 설정 · 로그인 화면 |
-| W-2 | 작업 화면: 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영 · 실행 기록) |
+| W-2 ✅ | 작업 화면: 목록 · 작성 · 상세(단계 · 실시간 출력 · diff · 반영 · 실행 기록) |
 | W-3 | 수신함 · 보드 · 오피스 뷰 |
 | W-4 | 팀(에이전트 · 오피스 관리) · 스킬 · 설정 |
 | W-5 | 마무리: 옛 CSS · 컴포넌트 삭제, 모바일 · 키보드 점검, README 갱신 |
 
 - W-1: 옮기기 전 화면은 `app/legacy.tsx`가 라우트로 감싸고, 옛 CSS(`legacy.css`)는 `.legacy` 안에서만, Tailwind보다 낮은 레이어로 적용된다. 첫 설정 링크(`/?setup=…`)의 토큰은 `/setup`으로 넘어갈 때도 유지하고, 로그인하면 보던 화면으로 돌아간다.
+- W-2: 작업 화면을 `features/tasks/`로 옮김. 단계는 팀원 아바타(CLI 색)를 잇는 타임라인으로, 실행 중인 단계는 스탠드 불빛 테두리와 실시간 출력으로 보인다. 버리기 · PR은 확인 창(AlertDialog)을 거치고, 실패는 토스트로 알린다. 공용 부품: `StatusBadge` · `Callout` · `Confirm` · `AgentAvatar` · `Markdown`. CLI 색은 `lib/cli.ts` 한 곳에서 정하고, codex를 민트(사용자 할 일 색)와 겹치지 않게 바꿨다.
 
 ### Step 5.5. 오픈 소스 공개 🚀
 - 이름 중복 확인 (GitHub · crates.io · 도메인), 커밋 이력 전체 시크릿 스캔

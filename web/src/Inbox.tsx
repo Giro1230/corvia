@@ -3,7 +3,7 @@ import { api, type TaskRow } from './api'
 import { errorText } from './hooks'
 import { ago, firstLine, need, NEED_LABEL, type Need } from './needs'
 import { Link } from './Link'
-import { PR_CONFIRM } from './Tasks'
+import { PR_CONFIRM } from '@/features/tasks/status'
 
 const HINT: Record<Need, string> = {
   approve: '에이전트가 만든 변경을 확인하고 반영하거나 버리세요.',

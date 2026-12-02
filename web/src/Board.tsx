@@ -1,7 +1,7 @@
 import type { Status, TaskRow } from './api'
 import { ago, firstLine, need, NEED_LABEL } from './needs'
 import { Link } from './Link'
-import { Badge } from './Tasks'
+import { StatusBadge as Badge } from '@/components/StatusBadge'
 
 const COLUMNS: { title: string; has: (t: TaskRow) => boolean }[] = [
   { title: '대기', has: (t) => t.status === 'queued' },

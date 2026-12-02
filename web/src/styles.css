@@ -103,3 +103,38 @@
     }
   }
 }
+
+@layer components {
+  /* agent output (components/Markdown) */
+  .md {
+    @apply leading-relaxed break-words;
+    & > :first-child { margin-top: 0; }
+    & > :last-child { margin-bottom: 0; }
+    & :is(h1, h2, h3, h4) { @apply mt-5 mb-2 text-[0.95rem] font-semibold text-foreground; }
+    & :is(p, ul, ol, table, blockquote, pre) { @apply my-2.5; }
+    & ul { @apply list-disc pl-5; }
+    & ol { @apply list-decimal pl-5; }
+    & li + li { @apply mt-1; }
+    & li::marker { @apply text-muted-foreground; }
+    & a { @apply text-mint underline underline-offset-2; }
+    & strong { @apply font-semibold text-foreground; }
+    & hr { @apply my-4 border-line; }
+    & blockquote { @apply border-l-2 border-line pl-3 text-muted-foreground; }
+    & :not(pre) > code { @apply rounded bg-ink px-1.5 py-0.5 font-mono text-[0.85em]; }
+    & pre { @apply overflow-x-auto rounded-lg border bg-ink p-3 font-mono text-[0.8rem] leading-relaxed; }
+    & table { @apply block overflow-x-auto border-collapse text-[0.85rem]; }
+    & :is(th, td) { @apply border border-line px-2.5 py-1.5 text-left; }
+    & th { @apply bg-ink font-medium; }
+    & input[type='checkbox'] { @apply mr-1.5 align-middle accent-mint; }
+  }
+
+  /* code highlight, in the app palette */
+  .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #c9a7f5; }
+  .hljs-string, .hljs-attr, .hljs-template-variable { color: #a5d6a7; }
+  .hljs-number, .hljs-literal, .hljs-symbol { color: var(--lamp); }
+  .hljs-comment, .hljs-quote { color: #6b7b88; font-style: italic; }
+  .hljs-title, .hljs-title.function_ { color: #8ab4f8; }
+  .hljs-meta { color: var(--mint); }
+  .hljs-addition { color: #8fe0b0; background: #15301f; }
+  .hljs-deletion { color: #f3a5a5; background: #3a1a1a; }
+}

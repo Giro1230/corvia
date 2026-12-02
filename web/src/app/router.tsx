@@ -7,6 +7,9 @@ import { Layout } from './Layout'
 import { RequireAuth } from './RequireAuth'
 
 // Screens load on first visit (each brings its own chunk).
+const page =
+  <M extends Record<string, unknown>>(load: () => Promise<M>, name: keyof M) =>
+  async () => ({ Component: (await load())[name] as React.ComponentType })
 const legacy = (name: keyof typeof import('./legacy')) => async () => ({
   Component: (await import('./legacy'))[name],
 })
@@ -22,8 +25,8 @@ export const router = createBrowserRouter([
         Component: Layout,
         ErrorBoundary: RouteError,
         children: [
-          { index: true, lazy: legacy('TasksPage') },
-          { path: 'tasks/:taskId', lazy: legacy('TasksPage') },
+          { index: true, lazy: page(() => import('@/features/tasks/TasksPage'), 'TasksPage') },
+          { path: 'tasks/:taskId', lazy: page(() => import('@/features/tasks/TasksPage'), 'TasksPage') },
           { path: 'office', lazy: legacy('OfficePage') },
           { path: 'board', lazy: legacy('BoardPage') },
           { path: 'inbox', lazy: legacy('InboxPage') },

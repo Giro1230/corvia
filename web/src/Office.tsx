@@ -1,3 +1,4 @@
+import { cliColor } from '@/lib/cli'
 import type { Agent } from './api'
 import { navigate, usePoll } from './hooks'
 import { Link } from './Link'
@@ -6,8 +7,7 @@ import type { OfficeProps } from './OfficeBar'
 type Working = { agent: string; task_id: string; task: string; activity: string }
 type Activity = { agents: Agent[]; working: Working[]; queued: number }
 
-const CLI_COLOR: Record<string, string> = { claude: '#c9a7f5', codex: '#7dd3b0', agy: '#8ab4f8' }
-const color = (cli: string) => CLI_COLOR[cli] ?? '#9aa7b2'
+const color = cliColor
 const firstLine = (s: string) => s.split('\n')[0]
 
 // Floor plan in a 1000 × 600 box: the orchestrator at the round planning table,
