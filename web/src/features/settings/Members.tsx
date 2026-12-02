@@ -18,8 +18,8 @@ export function Members() {
   const isOwner = ws.role === 'owner'
   const { data: members } = useApi<MemberRow[]>(`${base}/members`)
   const { data: invites } = useApi<InviteRow[]>(isOwner ? `${base}/invites` : null)
-  const send = useSend(`${base}/members`, `${base}/invites`, '/me')
-  const make = useSend<{ token: string }>(`${base}/invites`)
+  const send = useSend(`${base}/members`, `${base}/invites`, `${base}/audit`, '/me')
+  const make = useSend<{ token: string }>(`${base}/invites`, `${base}/audit`)
   const navigate = useNavigate()
   const link = make.data && `${location.origin}/invite/${make.data.token}`
 

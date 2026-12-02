@@ -137,7 +137,22 @@ async fn remove(
             "멤버를 찾을 수 없습니다",
         ));
     }
+    // runners they paired stop getting this workspace's work; so do their pairing codes
+    sqlx::query("DELETE FROM pairing_codes WHERE workspace_id = $1 AND created_by = $2")
+        .bind(m.workspace_id)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let runners: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM runners WHERE workspace_id = $1 AND created_by = $2")
+            .bind(m.workspace_id)
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await?;
     tx.commit().await?;
+    for r in runners {
+        crate::work::drop_runner(&st, r).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -149,15 +164,23 @@ struct InviteRow {
     expires_at: f64,
 }
 
+/// An invite works only while whoever made it is still an owner here.
+macro_rules! creator_owns {
+    () => {
+        "EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = i.created_by
+                 AND o.workspace_id = i.workspace_id AND o.role = 'owner')"
+    };
+}
+
 /// Invites not used yet and not expired.
 async fn invites(State(st): State<AppState>, m: Member) -> Result<Json<Vec<InviteRow>>, ApiError> {
     m.owner()?;
-    let rows = sqlx::query_as(
+    let rows = sqlx::query_as(concat!(
         "SELECT i.id, i.role, u.name AS created_by, extract(epoch FROM i.expires_at)::float8 AS expires_at
          FROM invites i LEFT JOIN users u ON u.id = i.created_by
-         WHERE i.workspace_id = $1 AND i.used_at IS NULL AND i.expires_at > now()
-         ORDER BY i.created_at DESC",
-    )
+         WHERE i.workspace_id = $1 AND i.used_at IS NULL AND i.expires_at > now() AND ", creator_owns!(), "
+         ORDER BY i.created_at DESC"
+    ))
     .bind(m.workspace_id)
     .fetch_all(&st.db)
     .await?;
@@ -213,10 +236,11 @@ async fn peek(
     State(st): State<AppState>,
     Path(token): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (workspace, role): (String, String) = sqlx::query_as(
+    let (workspace, role): (String, String) = sqlx::query_as(concat!(
         "SELECT w.name, i.role FROM invites i JOIN workspaces w ON w.id = i.workspace_id
-         WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.expires_at > now()",
-    )
+         WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.expires_at > now() AND ",
+        creator_owns!()
+    ))
     .bind(auth::token_hash(&token))
     .fetch_optional(&st.db)
     .await?
@@ -226,10 +250,13 @@ async fn peek(
 
 /// Uses up the invite (once, atomically) and adds `user`. Joining a workspace you are in keeps your role.
 async fn accept(tx: &mut sqlx::PgConnection, token: &str, user: Uuid) -> Result<Uuid, ApiError> {
-    let (workspace, role): (Uuid, String) = sqlx::query_as(
-        "UPDATE invites SET used_at = now()
-         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING workspace_id, role",
-    )
+    let (workspace, role): (Uuid, String) = sqlx::query_as(concat!(
+        "UPDATE invites i SET used_at = now()
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() AND ",
+        creator_owns!(),
+        "
+         RETURNING workspace_id, role"
+    ))
     .bind(auth::token_hash(token))
     .fetch_optional(&mut *tx)
     .await?
@@ -239,8 +266,16 @@ async fn accept(tx: &mut sqlx::PgConnection, token: &str, user: Uuid) -> Result<
     )
     .bind(user)
     .bind(workspace)
-    .bind(role)
+    .bind(&role)
     .execute(&mut *tx)
+    .await?;
+    crate::audit::write(
+        &mut *tx,
+        workspace,
+        Some(user),
+        "join",
+        serde_json::json!({ "role": role }),
+    )
     .await?;
     Ok(workspace)
 }

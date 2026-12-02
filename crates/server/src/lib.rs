@@ -1,6 +1,7 @@
 //! Crew server: REST API + static web. AGPL-3.0-only.
 mod agents;
 mod api;
+mod audit;
 mod auth;
 mod hub;
 mod members;
@@ -121,7 +122,12 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
                 .merge(agents::routes())
                 .merge(skills::routes())
                 .merge(offices::routes())
-                .merge(members::routes()),
+                .merge(members::routes())
+                .merge(audit::routes())
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    audit::record,
+                )),
         )
         .fallback_service(spa)
         .layer(SetResponseHeaderLayer::overriding(

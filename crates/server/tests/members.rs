@@ -226,3 +226,106 @@ async fn invite_roles_and_leaving(db: PgPool) {
         404
     ); // used up
 }
+
+/// Removing a member cuts off the runners they paired and the invites they made can't be used;
+/// every change shows up in the owner's audit log.
+#[sqlx::test(migrations = "./migrations")]
+async fn removal_cuts_off_and_is_logged(db: PgPool) {
+    crew_server::prepare(&db).await.unwrap();
+    let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
+    let (owner, ws) = setup_admin(&router, "t").await;
+    let o = Some(owner.as_str());
+    let invites = format!("/api/w/{ws}/invites");
+    let token = |c: Option<&str>, role: &'static str| {
+        let (router, invites) = (router.clone(), invites.clone());
+        let c = c.map(str::to_string);
+        async move {
+            let r = call(
+                &router,
+                "POST",
+                &invites,
+                c.as_deref(),
+                Some(json!({ "role": role })),
+            )
+            .await;
+            r.2["token"].as_str().unwrap().to_string()
+        }
+    };
+    let t = token(o, "owner").await;
+    let b = json!({"email": "b@x.io", "name": "B", "password": "long enough"});
+    let (_, cookie, _) = call(
+        &router,
+        "POST",
+        &format!("/api/invites/{t}/signup"),
+        None,
+        Some(b),
+    )
+    .await;
+    let bc = cookie.unwrap();
+    let bm = Some(bc.as_str());
+    let b_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = 'b@x.io'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let pending = token(bm, "member").await;
+    sqlx::query("INSERT INTO runners (workspace_id, name, token_hash, created_by) VALUES ($1::uuid, 'b-pc', 'x', $2)")
+        .bind(&ws)
+        .bind(b_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let gone = call(
+        &router,
+        "DELETE",
+        &format!("/api/w/{ws}/members/{b_id}"),
+        o,
+        None,
+    )
+    .await;
+    assert_eq!(gone.0, 204);
+    let runners: i64 = sqlx::query_scalar("SELECT count(*) FROM runners")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(runners, 0);
+    assert_eq!(
+        call(
+            &router,
+            "GET",
+            &format!("/api/invites/{pending}"),
+            None,
+            None
+        )
+        .await
+        .0,
+        404
+    );
+    assert!(call(&router, "GET", &invites, o, None)
+        .await
+        .2
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let log = call(&router, "GET", &format!("/api/w/{ws}/audit"), o, None)
+        .await
+        .2;
+    let actions: Vec<&str> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "DELETE /members/{user_id}",
+            "POST /invites",
+            "join",
+            "POST /invites"
+        ]
+    );
+    assert_eq!(log[0]["params"]["user_id"], b_id.to_string());
+    assert_eq!(log[1]["actor"], "B");
+}

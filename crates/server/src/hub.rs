@@ -124,18 +124,19 @@ pub async fn runner_ws(
             .chars()
             .take(64)
             .collect();
-        let ws_id: Uuid = sqlx::query_scalar(
-            "DELETE FROM pairing_codes WHERE code_hash = $1 AND expires_at > now() RETURNING workspace_id",
+        let (ws_id, by): (Uuid, Option<Uuid>) = sqlx::query_as(
+            "DELETE FROM pairing_codes WHERE code_hash = $1 AND expires_at > now() RETURNING workspace_id, created_by",
         )
         .bind(auth::token_hash(&normalize_code(code)))
         .fetch_optional(&st.db)
         .await?
         .ok_or_else(|| unauthorized("invalid or expired pairing code"))?;
         let token = auth::new_token();
-        sqlx::query("INSERT INTO runners (workspace_id, name, token_hash) VALUES ($1, $2, $3)")
+        sqlx::query("INSERT INTO runners (workspace_id, name, token_hash, created_by) VALUES ($1, $2, $3, $4)")
             .bind(ws_id)
             .bind(name.trim())
             .bind(auth::token_hash(&token))
+            .bind(by)
             .execute(&st.db)
             .await?;
         return Ok(ws.on_upgrade(move |mut socket| async move {

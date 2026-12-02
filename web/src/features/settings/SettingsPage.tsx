@@ -10,6 +10,7 @@ import { ago, cn } from '@/lib/utils'
 import { useRunners } from './api'
 import { Command } from './Command'
 import { Members } from './Members'
+import { Audit } from './Audit'
 
 /** Runners: the PCs that run claude · codex · agy for this workspace. */
 export function SettingsPage() {
@@ -64,6 +65,7 @@ export function SettingsPage() {
       </details>
 
       <Members />
+      <Audit />
     </div>
   )
 }

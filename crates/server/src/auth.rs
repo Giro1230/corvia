@@ -149,6 +149,9 @@ impl FromRequestParts<AppState> for Member {
         .fetch_optional(&st.db)
         .await?
         .ok_or_else(not_found)?;
+        if let Some(a) = parts.extensions.get::<crate::audit::Actor>() {
+            a.set(workspace_id, user.id);
+        }
         Ok(Self {
             workspace_id,
             user_id: user.id,

@@ -68,9 +68,10 @@ async fn new_pairing(State(st): State<AppState>, m: Member) -> Result<Json<Value
     sqlx::query("DELETE FROM pairing_codes WHERE expires_at < now()")
         .execute(&st.db)
         .await?;
-    sqlx::query("INSERT INTO pairing_codes (code_hash, workspace_id, expires_at) VALUES ($1, $2, now() + interval '10 minutes')")
+    sqlx::query("INSERT INTO pairing_codes (code_hash, workspace_id, expires_at, created_by) VALUES ($1, $2, now() + interval '10 minutes', $3)")
         .bind(crate::auth::token_hash(&code))
         .bind(m.workspace_id)
+        .bind(m.user_id)
         .execute(&st.db)
         .await?;
     Ok(Json(
@@ -96,13 +97,19 @@ async fn delete_runner(
             "러너를 찾을 수 없습니다",
         ));
     }
+    drop_runner(&st, runner_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Disconnect a runner, fail what it was running, forget it (its token stops working).
+pub(crate) async fn drop_runner(st: &AppState, runner_id: Uuid) -> Result<(), ApiError> {
     st.hub.kick(runner_id);
     hub::fail_running(&st.db, Some(runner_id), "runner removed").await?;
     sqlx::query("DELETE FROM runners WHERE id = $1")
         .bind(runner_id)
         .execute(&st.db)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[derive(Deserialize)]
