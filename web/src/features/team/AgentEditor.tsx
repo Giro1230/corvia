@@ -17,6 +17,7 @@ import { useLibrary } from '@/features/skills/api'
 import { useSend } from '@/lib/query'
 import type { Agent } from '@/lib/types'
 import { CharacterPicker } from '@/features/characters/CharacterPicker'
+import { AgentHistory } from './AgentHistory'
 import { useAgentsPath } from './api'
 
 const CLIS = ['claude', 'codex', 'agy']
@@ -187,6 +188,17 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
       <Field id="persona" label="페르소나" hint="이 에이전트의 역할 · 말투 · 규칙">
         <Textarea id="persona" required rows={12} value={a.persona} onChange={(e) => set({ persona: e.target.value })} className="min-h-48 leading-relaxed" />
       </Field>
+
+      {!isNew && (
+        <AgentHistory
+          name={a.name}
+          current={a.version}
+          onRestored={(res) => {
+            setA(res)
+            setSaved(true)
+          }}
+        />
+      )}
 
       <div className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
         <Button type="submit" disabled={send.isPending}>

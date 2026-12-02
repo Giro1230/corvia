@@ -58,6 +58,66 @@ async fn edit_team(db: PgPool) {
         404
     );
 
+    // history: both versions, newest first; going back to 1 saves it as version 3
+    let v = call(&router, "GET", &format!("{agents}/qa/versions"), c, None)
+        .await
+        .2;
+    let seen: Vec<(i64, &str)> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            (
+                x["version"].as_i64().unwrap(),
+                x["agent"]["cli"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(seen, [(2, "claude"), (1, "codex")]);
+    let back = call(
+        &router,
+        "POST",
+        &format!("{agents}/qa/versions/1/restore"),
+        c,
+        None,
+    )
+    .await
+    .2;
+    assert_eq!(
+        (
+            back["cli"].as_str(),
+            back["model"].as_str(),
+            back["skills"][0].as_str(),
+            back["version"].as_i64()
+        ),
+        (Some("codex"), Some("gpt-6"), Some("tdd"), Some(3))
+    );
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            &format!("{agents}/qa/versions/9/restore"),
+            c,
+            None
+        )
+        .await
+        .0,
+        404
+    );
+    // seeded agents have their first version too
+    assert_eq!(
+        call(
+            &router,
+            "GET",
+            &format!("{agents}/orchestrator/versions"),
+            c,
+            None
+        )
+        .await
+        .2[0]["version"],
+        1
+    );
+
     // delete; orchestrator is protected
     assert_eq!(
         call(

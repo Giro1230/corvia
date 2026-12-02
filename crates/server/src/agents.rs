@@ -3,7 +3,7 @@ use crate::{auth::Member, offices, ApiError, AppState};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use crew_core::agent::Agent;
@@ -19,6 +19,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/w/{workspace_id}/agents/{name}",
             get(one).put(update).delete(remove),
+        )
+        .route("/w/{workspace_id}/agents/{name}/versions", get(versions))
+        .route(
+            "/w/{workspace_id}/agents/{name}/versions/{version}/restore",
+            post(restore),
         )
 }
 
@@ -310,6 +315,72 @@ async fn remove(
         return Err(not_found());
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// One saved version (migration 0011 records them on every write).
+#[derive(Serialize, sqlx::FromRow)]
+struct Version {
+    version: i32,
+    /// when it was saved (unix seconds)
+    at: f64,
+    agent: serde_json::Value,
+}
+
+/// The agent's saved versions, newest first.
+// ponytail: newest 50; page when someone keeps more history than that.
+async fn versions(
+    State(st): State<AppState>,
+    m: Member,
+    Path((_, name)): Path<(Uuid, String)>,
+    Query(q): Query<OfficeQ>,
+) -> Result<Json<Vec<Version>>, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
+    let list: Vec<Version> = sqlx::query_as(
+        "SELECT v.version, extract(epoch FROM v.created_at)::float8 AS at, v.config AS agent
+         FROM agent_versions v JOIN agents a ON a.id = v.agent_id
+         WHERE a.office_id = $1 AND a.name = $2 ORDER BY v.version DESC LIMIT 50",
+    )
+    .bind(office)
+    .bind(&name)
+    .fetch_all(&st.db)
+    .await?;
+    if list.is_empty() {
+        return Err(not_found()); // an agent always has at least the version it was made with
+    }
+    Ok(Json(list))
+}
+
+/// Saves an old version's settings as a new version (the history keeps everything).
+async fn restore(
+    State(st): State<AppState>,
+    m: Member,
+    Path((ws, name, version)): Path<(Uuid, String, i32)>,
+    Query(q): Query<OfficeQ>,
+) -> Result<Json<AgentOut>, ApiError> {
+    let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
+    // the stored settings passed validation when they were saved
+    let n = sqlx::query(
+        "UPDATE agents a SET description = v.config->>'description', cli = v.config->>'cli',
+                model = v.config->>'model', skills = ARRAY(SELECT jsonb_array_elements_text(v.config->'skills')),
+                timeout_secs = (v.config->>'timeout_secs')::int, persona = v.config->>'persona',
+                review = COALESCE((v.config->>'review')::boolean, false), character = v.config->>'character',
+                version = a.version + 1, updated_at = now()
+         FROM agent_versions v
+         WHERE v.agent_id = a.id AND v.version = $3 AND a.office_id = $1 AND a.name = $2",
+    )
+    .bind(office)
+    .bind(&name)
+    .bind(version)
+    .execute(&st.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "그 버전을 찾을 수 없습니다",
+        ));
+    }
+    one(State(st), m, Path((ws, name)), Query(q)).await
 }
 
 #[cfg(test)]
