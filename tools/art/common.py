@@ -53,7 +53,10 @@ def _char_act(c):
     )
 
 
-# name: (columns, rows, output cell px, cell names in reading order, palette, sheet whose scale to reuse)
+# name: (columns, rows, output cell px, cell names in reading order, palette, how to scale)
+# how to scale: None = the drawings of all cells together fit the cell;
+#   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
+#   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there
 SHEETS = {
     "o01": (5, 4, 48, [
         "desk", "chair.back", "chair.front", "monitor", "keyboard",
@@ -81,9 +84,10 @@ SHEETS = {
     ], "scene", None),
 }
 for _c in ("c1", "c2", "c3", "c4"):
-    SHEETS[f"{_c}-walk"] = (4, 4, 32, _char_walk(_c), "character", None)
-    # act frames must match the walk frames' size, so they reuse its scale
-    SHEETS[f"{_c}-act"] = (4, 4, 32, _char_act(_c), "character", f"{_c}-walk")
+    SHEETS[f"{_c}-walk"] = (4, 4, 40, _char_walk(_c), "character", 32)
+    # the generator draws each sheet at a slightly different size, so act frames are
+    # scaled to make the standing figure (shake) as tall as the walk sheet's standing one
+    SHEETS[f"{_c}-act"] = (4, 4, 40, _char_act(_c), "character", (f"{_c}-walk", f"{_c}.stand.front.0", f"{_c}.shake.front.0"))
 
 
 def palette(kind):

@@ -5,7 +5,8 @@
 1. Drops the magenta background and the pink fringe around it.
 2. Splits the image into the sheet's grid (tools/art/common.py SHEETS).
 3. Finds one box around the drawings of all cells, so every cell is scaled the same
-   and stands on the same baseline (frames of one animation stay aligned).
+   and stands on the same baseline (frames of one animation stay aligned). A sheet that
+   must match another (character act frames) is scaled by one reference figure instead.
 4. Shrinks each cell to the sheet's pixel size: every art pixel takes the most common
    palette colour among samples of its source block.
 
@@ -29,32 +30,41 @@ def background(r, g, b, a):
 def main(sheet, path):
     if sheet not in SHEETS:
         raise SystemExit(f"unknown sheet {sheet!r}; one of: {', '.join(SHEETS)}")
-    cols, rows, out, names, kind, scale_from = SHEETS[sheet]
+    cols, rows, out, names, kind, scaling = SHEETS[sheet]
     w, h, px = read_png(path)
     cw, ch = w / cols, h / rows
     opaque = [[not background(*p) for p in row] for row in px]
 
-    # the box (relative to each cell's corner) that holds the drawing of every cell
-    box = None
-    for i in range(cols * rows):
+    def bbox(i):
+        """The drawing in cell i, relative to the cell's corner (None if empty)."""
         x0, y0 = int((i % cols) * cw), int((i // cols) * ch)
         x1, y1 = int(x0 + cw), int(y0 + ch)
         xs = [x for y in range(y0, y1) for x in range(x0, x1) if opaque[y][x]]
-        ys = [y for y in range(y0, y1) if any(opaque[y][x0:x1])]
         if not xs:
-            continue
-        b = (min(xs) - x0, min(ys) - y0, max(xs) - x0 + 1, max(ys) - y0 + 1)
-        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
-    if box is None:
+            return None
+        ys = [y for y in range(y0, y1) if any(opaque[y][x0:x1])]
+        return (min(xs) - x0, min(ys) - y0, max(xs) - x0 + 1, max(ys) - y0 + 1)
+
+    boxes = [bbox(i) for i in range(cols * rows)]
+    if not any(boxes):
         raise SystemExit(f"{path}: nothing found on the magenta background")
 
-    if scale_from:
-        meta = CELLS / scale_from / "meta.json"
+    if isinstance(scaling, tuple):
+        # match another sheet: my reference figure gets that sheet's figure height, and anchors the cells
+        other, their_cell, my_cell = scaling
+        meta = CELLS / other / "meta.json"
         if not meta.exists():
-            raise SystemExit(f"slice {scale_from} first: {sheet} reuses its scale so the frames match")
-        scale = json.loads(meta.read_text())["px"]
+            raise SystemExit(f"slice {other} first: {sheet} is sized to match it")
+        ref = json.loads(meta.read_text())
+        b = boxes[names.index(my_cell)]
+        scale = (b[3] - b[1]) / ref["heights"][their_cell]
+        cx, bottom = (b[0] + b[2]) / 2, b[3]
     else:
-        scale = max((box[2] - box[0]) / out, (box[3] - box[1]) / out)
+        # one box around every cell's drawing: all cells share one scale and baseline
+        box = [min(b[0] for b in boxes if b), min(b[1] for b in boxes if b), max(b[2] for b in boxes if b), max(b[3] for b in boxes if b)]
+        fit = scaling or out
+        scale = max((box[2] - box[0]) / fit, (box[3] - box[1]) / fit)
+        cx, bottom = (box[0] + box[2]) / 2, box[3]
 
     pal = palette(kind)
     cache = {}
@@ -64,8 +74,7 @@ def main(sheet, path):
             cache[c] = min(pal, key=lambda p: 2 * (p[0] - c[0]) ** 2 + 4 * (p[1] - c[1]) ** 2 + 3 * (p[2] - c[2]) ** 2)
         return cache[c]
 
-    cx = (box[0] + box[2]) / 2  # anchor: centred, standing on the box's bottom edge
-    clipped, cells = [], []
+    clipped, cells, heights = [], [], {}
     for i, name in enumerate(names):
         ox, oy = (i % cols) * cw, (i // cols) * ch
         img = []
@@ -73,7 +82,7 @@ def main(sheet, path):
             row = []
             for ax in range(out):
                 sx0 = ox + cx + (ax - out / 2) * scale
-                sy0 = oy + box[3] + (ay - out) * scale
+                sy0 = oy + bottom + (ay - out) * scale
                 votes, n = Counter(), 0
                 for j in range(SAMPLES):
                     for k in range(SAMPLES):
@@ -85,17 +94,18 @@ def main(sheet, path):
                 total = sum(votes.values())
                 row.append(votes.most_common(1)[0][0] + (255,) if total * 2 >= n else (0, 0, 0, 0))
             img.append(row)
-        # with a borrowed scale the drawing can be bigger than the cell
-        if scale_from and (box[2] - box[0]) / scale > out + 0.5:
+        rows_used = [y for y, r in enumerate(img) if any(p[3] for p in r)]
+        heights[name] = len(rows_used) and rows_used[-1] - rows_used[0] + 1
+        if boxes[i] and any(img[0][x][3] or img[x][0][3] or img[x][-1][3] for x in range(out)):  # the bottom is the baseline
             clipped.append(name)
         write_png(CELLS / sheet / f"{name}.png", out, out, img)
         cells.append(img)
 
-    (CELLS / sheet / "meta.json").write_text(json.dumps({"px": scale, "source": str(path)}, indent=2))
+    (CELLS / sheet / "meta.json").write_text(json.dumps({"px": scale, "source": str(path), "heights": heights}, indent=1))
     preview(sheet, cols, rows, out, cells)
     print(f"{sheet}: {len(names)} cells of {out}px, 1 art px = {scale:.2f} source px → {CELLS / sheet}")
     if clipped:
-        print(f"  warning: drawings wider than the cell, cut at the edges: {', '.join(clipped)}")
+        print(f"  warning: drawings touch the cell edge and may be cut: {', '.join(clipped)}")
 
 
 def preview(sheet, cols, rows, out, cells, zoom=4, gap=2):
