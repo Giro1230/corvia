@@ -34,6 +34,36 @@ pub struct AppState {
     pub setup_token: std::sync::Arc<str>,
     /// Runners connected to this server process.
     pub hub: std::sync::Arc<hub::Hub>,
+    /// Failed logins per email (`api::login`).
+    pub logins: std::sync::Arc<Throttle>,
+}
+
+/// Counts failures per key: `MAX` within `WINDOW` (from the first failure) shuts the key out
+/// until the window ends. A success clears it.
+// ponytail: in memory, one server process; a restart forgets it. Move to the DB with several processes.
+#[derive(Default)]
+pub struct Throttle(std::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>);
+
+impl Throttle {
+    pub const MAX: u32 = 5;
+    pub const WINDOW: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+    pub fn blocked(&self, key: &str) -> bool {
+        let mut m = self.0.lock().unwrap();
+        m.retain(|_, (_, since)| since.elapsed() < Self::WINDOW); // forget old windows
+        m.get(key).is_some_and(|(n, _)| *n >= Self::MAX)
+    }
+
+    pub fn fail(&self, key: &str) {
+        let mut m = self.0.lock().unwrap();
+        m.entry(key.to_string())
+            .or_insert((0, std::time::Instant::now()))
+            .0 += 1;
+    }
+
+    pub fn clear(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
 }
 
 impl AppState {
@@ -43,6 +73,7 @@ impl AppState {
             secure_cookie,
             setup_token,
             hub: Default::default(),
+            logins: Default::default(),
         }
     }
 }

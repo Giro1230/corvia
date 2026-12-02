@@ -114,6 +114,25 @@ async fn setup_login_and_tenant_isolation(db: PgPool) {
     assert_eq!(status, 204);
     let cookie2 = cookie2.unwrap();
 
+    // five wrong passwords (one above) lock the email out, even for the right one; other emails still work
+    for _ in 0..4 {
+        let wrong = json!({"email": "ghost@x.io", "password": "guess"});
+        assert_eq!(
+            call(&app, "POST", "/api/login", None, Some(wrong)).await.0,
+            401
+        );
+    }
+    let late = json!({"email": "GHOST@x.io", "password": "guess"});
+    assert_eq!(
+        call(&app, "POST", "/api/login", None, Some(late)).await.0,
+        429
+    );
+    let right = json!({"email": "admin@x.io", "password": "correct horse"});
+    assert_eq!(
+        call(&app, "POST", "/api/login", None, Some(right)).await.0,
+        204
+    );
+
     // logout kills only that session
     assert_eq!(
         call(&app, "POST", "/api/logout", Some(&cookie2), None)
