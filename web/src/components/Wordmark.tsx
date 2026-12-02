@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2 font-semibold tracking-tight text-foreground', className)}>
-      <img src="/favicon.svg" alt="" className="size-6 [image-rendering:pixelated]" />
+      <img src="/favicon.svg" alt="" className="size-8 [image-rendering:pixelated]" />
       Corvia
     </span>
   )
