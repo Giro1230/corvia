@@ -358,6 +358,7 @@ fn repo_ok(repo: &str) -> bool {
 
 /// GET from api.github.com only (the path is ours; user text goes in query values).
 /// `CREW_GITHUB_TOKEN`, when the server has it, lifts the request limits and allows code search.
+/// The token may reach private repositories, so every caller keeps only public results.
 async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
     let bad = |m: String| ApiError(StatusCode::BAD_GATEWAY, m);
     let client = reqwest::Client::builder()
@@ -457,6 +458,14 @@ async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>
             "저장소는 owner/name 형식",
         ));
     }
+    // the server's token may see private repositories; members only get public ones
+    let info = github(&format!("/repos/{}", q.repo), &[]).await?;
+    if info["private"] != Value::Bool(false) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "GitHub에서 찾을 수 없습니다",
+        ));
+    }
     let v = github(
         &format!("/repos/{}/git/trees/HEAD", q.repo),
         &[("recursive", "1")],
@@ -469,6 +478,7 @@ fn code_hits(v: &Value) -> Vec<Hit> {
     let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
     items
         .iter()
+        .filter(|i| i["repository"]["private"] == Value::Bool(false)) // public only (see `github`)
         .filter_map(|i| {
             let url = i["html_url"].as_str()?;
             raw_url(url).ok()?; // only what the import accepts
@@ -487,6 +497,7 @@ fn repo_hits(v: &Value) -> Vec<Hit> {
     let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
     items
         .iter()
+        .filter(|i| i["private"] == Value::Bool(false))
         .filter_map(|i| {
             let repo = i["full_name"].as_str().filter(|r| repo_ok(r))?;
             Some(Hit {
@@ -553,7 +564,9 @@ mod tests {
         );
         let code = serde_json::json!({"items": [
             {"path": "tdd/SKILL.md", "html_url": "https://github.com/acme/skills/blob/abc123/tdd/SKILL.md",
-             "repository": {"full_name": "acme/skills", "description": "d"}},
+             "repository": {"full_name": "acme/skills", "description": "d", "private": false}},
+            {"path": "s/SKILL.md", "html_url": "https://github.com/acme/secret/blob/abc123/s/SKILL.md",
+             "repository": {"full_name": "acme/secret", "private": true}},
             {"path": "x/SKILL.md", "html_url": "https://evil.com/x/SKILL.md", "repository": {"full_name": "e/x"}}
         ]});
         let hits = code_hits(&code);
@@ -573,7 +586,11 @@ mod tests {
                 "https://github.com/acme/skills/blob/HEAD/a/b/SKILL.md"
             ]
         );
-        let repos = serde_json::json!({"items": [{"full_name": "acme/skills", "stargazers_count": 7}, {"full_name": "../x"}]});
+        let repos = serde_json::json!({"items": [
+            {"full_name": "acme/skills", "stargazers_count": 7, "private": false},
+            {"full_name": "../x", "private": false},
+            {"full_name": "acme/secret", "private": true}
+        ]});
         assert_eq!(repo_hits(&repos).len(), 1);
     }
 
