@@ -1,4 +1,4 @@
-"""The Corvia crow: a 16 x 16 pixel icon drawn by hand here, written out as the favicon SVG.
+"""The Corvia crow, face on: a 16 x 16 pixel icon drawn by hand here, written out as the favicon SVG.
 
     python3 tools/art/icon.py [preview.png]
 
@@ -12,34 +12,32 @@ from common import ROOT, rgb, write_png
 
 COLOURS = {
     "o": "0b0f13",  # outline
-    "d": "1f2a33",  # night 2: far wing, shade
-    "b": "2c3a45",  # night 3: body
-    "w": "3d4f5c",  # wall 1: lit body
-    "h": "566b7a",  # wall 2: sheen
-    "k": "566b7a",  # wall 2: beak
-    "K": "8a98a5",  # metal 2: beak ridge, feet
-    "e": "f2c66d",  # lamp: eye
-    "n": "7a5236",  # wood 2: branch
-    "N": "5a3b27",  # wood 1: branch shade
+    "b": "1f2a33",  # night 2: shaded side
+    "w": "2c3a45",  # night 3: face
+    "h": "3d4f5c",  # wall 1: sheen
+    "k": "5b6b78",  # metal 1: beak
+    "K": "8a98a5",  # metal 2: beak catch-light
+    "e": "f2c66d",  # lamp: eyes
+    "E": "efe7d8",  # cream: eye shine
 }
 
 CROW = """
 ................
-......oooo......
-.....owwhwo.....
-....owwwwewooo..
-....owwwwwwkKKKo
-....obwwwwwkkko.
-....obbwwwwoooo.
-...obbbhwwwo....
-..obbbhhwwwo....
-.obbdbhhwwbo....
-obddbbbbbbbo....
-oddddbbbbbo.....
-oddooobbbo......
-.oo...oKoKo.....
-..NnnnnnnnnnnnN.
-...NNNN.........
+......oo........
+.....owwoo......
+....oowwwwoo....
+...owhhwwwwwo...
+..owhwwwwwwwbo..
+..owwwwwwwwwbo..
+.owwEewwwwEewbo.
+.owweewwwweewbo.
+.owwwwKKKKwwwbo.
+.obwwwkKKkwwbbo.
+..obwwwkkwwbbo..
+..obbwwkkwbbbo..
+...oobbbbbboo...
+.....oooooo.....
+................
 """
 
 
