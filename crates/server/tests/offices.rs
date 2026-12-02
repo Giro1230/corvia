@@ -385,4 +385,30 @@ async fn office_activity(db: PgPool) {
     );
     assert_eq!(a["queued"], 1);
     assert!(a["working"][0].get("live").is_none()); // only the activity line goes out
+    assert_eq!(a["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (
+            a["steps"][0]["agent"].as_str(),
+            a["steps"][0]["done"].as_bool()
+        ),
+        (Some("coder"), Some(false))
+    );
+
+    // the coder finishes, the reviewer sends it back: the steps say so in order
+    sqlx::query(
+        "WITH c AS (UPDATE steps SET status = 'done', output = 'ok', live = NULL WHERE agent_name = 'coder' RETURNING run_id)
+         INSERT INTO steps (run_id, idx, agent_name, agent_snapshot, instruction, output, status)
+         SELECT run_id, 1, 'reviewer', '{\"review\": true}', '봐라', '- 빈 리스트 처리 누락', 'done' FROM c",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let a = call(&router, "GET", &url, c, None).await.2;
+    let seen: Vec<(&str, Option<&str>)> = a["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["agent"].as_str().unwrap(), s["verdict"].as_str()))
+        .collect();
+    assert_eq!(seen, [("coder", None), ("reviewer", Some("reject"))]);
 }

@@ -30,7 +30,7 @@ export function OfficePage() {
     <div className="grid items-start gap-6 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div role="img" aria-label={summary} className="w-full overflow-hidden rounded-xl">
         <Suspense fallback={null}>
-          <Scene agents={a.agents} busy={busy} onOpen={open} />
+          <Scene agents={a.agents} busy={busy} steps={a.steps} onOpen={open} />
         </Suspense>
       </div>
 

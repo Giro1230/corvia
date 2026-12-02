@@ -3,6 +3,7 @@ import { parse, type Look } from '@/features/characters/look'
 import { cliColor } from '@/lib/cli'
 import type { Agent } from '@/lib/types'
 import type { Working } from './api'
+import { errands, type Errand, type Step } from './handoffs'
 import { DESKS, H, HEAD, LOUNGE, open, route, TABLE, W, type Pose, type Spot } from './layout'
 import { atlas, draw, lookSheet, type Atlas } from './sprites'
 
@@ -21,6 +22,9 @@ type Walker = {
   dir: 'down' | 'up' | 'side'
   flip: boolean
   phase: number // so people don't animate in step
+  errands: (Errand & { started?: boolean })[] // hand-offs and gestures to do before anything else
+  act?: { cell: string; until: number } // a gesture playing now, until this time (s)
+  carry: boolean // holding the paper
 }
 
 // frames per second and frame count of each pose (DESIGN.md 5 sheet names)
@@ -39,18 +43,29 @@ const POSES: Record<Pose | 'walk', [string, number, number]> = {
  * on top, on one canvas scaled by whole numbers. Working: walks to its desk, sits and types;
  * the monitor takes the CLI's colour and the lamp comes on. Resting: wanders between free
  * lounge spots. Clicking someone opens their work. The room has 8 desks: anyone past them
- * stays in the lounge (the side panel still says what they do).
+ * stays in the lounge (the side panel still says what they do). When a step ends, its person
+ * carries the paper to the next one's desk (handoffs.ts); a reviewer cheers or shakes their head.
  */
-export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy: Map<string, Working>; onOpen: (name: string) => void }) {
+export default function Scene({
+  agents,
+  busy,
+  steps,
+  onOpen,
+}: {
+  agents: Agent[]
+  busy: Map<string, Working>
+  steps: Step[]
+  onOpen: (name: string) => void
+}) {
   const a = use(atlas())
   const canvas = useRef<HTMLCanvasElement>(null)
   const head = agents.find((x) => x.name === 'orchestrator')
   const others = agents.filter((x) => x !== head)
 
   // the loop reads the latest props from here instead of restarting
-  const now = useRef({ agents, others, head, busy, onOpen })
+  const now = useRef({ agents, others, head, busy, steps, onOpen })
   useLayoutEffect(() => {
-    now.current = { agents, others, head, busy, onOpen }
+    now.current = { agents, others, head, busy, steps, onOpen }
   })
   const scale = useRef({ s: 1, css: 1 }) // canvas px and CSS px per art px
   const hover = useRef<string>(undefined)
@@ -62,6 +77,7 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
     const taken = new Set<number>()
     walkers.current.clear()
     let last = performance.now()
+    let seen: Step[] | undefined // steps as last acted out; the first look only sets this
     let raf = 0
 
     const fit = () => {
@@ -82,10 +98,14 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
     const frame = (t: number) => {
       const dt = Math.min(0.1, (t - last) / 1000)
       last = t
-      const { others, head, busy } = now.current
+      const { others, head, busy, steps } = now.current
+      if (steps !== seen) {
+        if (seen) for (const [who, e] of errands(seen, steps)) walkers.current.get(who)?.errands.push(e)
+        seen = steps
+      }
       const seats = new Map<string, Spot | undefined>(others.map((x, i) => [x.name, DESKS[i]]))
       if (head) seats.set(head.name, HEAD)
-      for (const [name, seat] of seats) move(walkers.current, name, seat, busy.get(name), taken, dt)
+      for (const [name, seat] of seats) move(walkers.current, name, seat, busy.get(name), taken, dt, t / 1000, seats)
       for (const name of walkers.current.keys()) if (!seats.has(name)) walkers.current.delete(name)
       paint(g, a, scale.current, t / 1000, now.current.agents, others, busy, walkers.current, hover.current)
       raf = requestAnimationFrame(frame)
@@ -129,7 +149,16 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
 }
 
 /** Steps one person: walk the path, or pick where to go next. */
-function move(all: Map<string, Walker>, name: string, seat: Spot | undefined, work: Working | undefined, taken: Set<number>, dt: number) {
+function move(
+  all: Map<string, Walker>,
+  name: string,
+  seat: Spot | undefined,
+  work: Working | undefined,
+  taken: Set<number>,
+  dt: number,
+  t: number,
+  seats: Map<string, Spot | undefined>,
+) {
   if (!seat) work = undefined // no desk left for them: they stay in the lounge
   const pickLounge = () => {
     const free = LOUNGE.map((_, i) => i).filter((i) => !taken.has(i))
@@ -141,7 +170,7 @@ function move(all: Map<string, Walker>, name: string, seat: Spot | undefined, wo
   if (!w) {
     // first sight: already in place, no walking in
     const { spot, i } = work && seat ? { spot: seat, i: -1 } : pickLounge()
-    all.set(name, { x: spot.x, y: spot.y, at: spot, path: [], spot: i, wait: 3 + Math.random() * 6, dir: 'down', flip: false, phase: Math.random() * 10 })
+    all.set(name, { x: spot.x, y: spot.y, at: spot, path: [], spot: i, wait: 3 + Math.random() * 6, dir: 'down', flip: false, phase: Math.random() * 10, errands: [], carry: false })
     return
   }
   const go = (to: Spot, i: number) => {
@@ -150,6 +179,27 @@ function move(all: Map<string, Walker>, name: string, seat: Spot | undefined, wo
     w!.at = to
     w!.spot = i
     w!.wait = 4 + Math.random() * 8
+  }
+  if (w.act) {
+    if (t < w.act.until) return
+    // gesture over: on with the next errand, or back to work / the lounge right away
+    w.act = undefined
+    w.carry = false
+    w.errands.shift()
+    w.wait = 0
+  }
+  if (w.path.length === 0 && w.errands.length) {
+    const e = w.errands[0]
+    if (!e.started) {
+      e.started = true
+      // hand the paper over standing beside the receiver's chair; gesture standing up, not in the chair
+      const to = 'give' in e ? seats.get(e.give) : seat?.pose === 'type' && w.at === seat ? seat : undefined
+      if ('give' in e && !to) return void w.errands.shift() // they left the office
+      w.carry = 'give' in e
+      if (to) return go({ x: to.x + ('give' in e ? 14 : 0), y: to.lane, lane: to.lane, pose: 'stand.front' }, -1)
+    }
+    w.act = 'give' in e ? { cell: 'give.side', until: t + 1.2 } : { cell: `${e.act}.front`, until: t + 2 }
+    return
   }
   if (w.path.length === 0) {
     if (work && seat && w.at !== seat) go(seat, -1)
@@ -224,10 +274,15 @@ function paint(
     if (!agent) continue
     const look: Look = parse(agent.character, agent.name)
     const walking = w.path.length > 0
-    const [sheet, fps, n] = POSES[walking ? 'walk' : w.at.pose]
+    const [sheet, fps, n] = w.act ? [w.act.cell, 3, 2] : POSES[walking ? 'walk' : w.at.pose]
     const f = still_ ? 0 : Math.floor((t + w.phase) * fps) % n
     const cell = walking ? `${look.base}.walk.${w.dir}.${f}` : `${look.base}.${sheet}.${f}`
     draw(g, a, cell, w.x, w.y, walking && w.flip, lookSheet(a, look))
+    // the paper in hand: held out while giving, at the side when walking sideways, in front otherwise
+    if (w.carry && (walking || w.act)) {
+      const dx = w.act ? -11 : walking && w.dir === 'side' ? (w.flip ? 7 : -7) : 0
+      draw(g, a, 'paper', w.x + dx, w.y - (w.act ? 9 : 6))
+    }
   }
 
   g.globalCompositeOperation = 'lighter'

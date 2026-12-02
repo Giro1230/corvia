@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use crew_core::agent::Agent;
+use crew_core::agent::{passed, Agent};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -354,6 +354,21 @@ struct Working {
     activity: String,
 }
 
+/// One step of a run the office is showing, in order, so the view can act out hand-offs.
+#[derive(Serialize, sqlx::FromRow)]
+struct Step {
+    run: Uuid,
+    agent: String,
+    done: bool,
+    #[serde(skip)]
+    review: bool,
+    #[serde(skip)]
+    head: Option<String>,
+    /// a finished review step: "pass" or "reject" (sent back to the step before)
+    #[sqlx(skip)]
+    verdict: Option<&'static str>,
+}
+
 /// The newest line of a step's live text (a tool line or what it is writing).
 fn activity_of(live: Option<&str>, instruction: &str) -> String {
     let line = live
@@ -429,8 +444,30 @@ async fn activity(
     .bind(default)
     .fetch_one(&st.db)
     .await?;
+    // the steps of running runs and of runs that just ended (so a last review's verdict is seen)
+    let mut steps: Vec<Step> = sqlx::query_as(
+        "SELECT r.id AS run, s.agent_name AS agent, s.status <> 'running' AS done,
+                COALESCE((s.agent_snapshot ->> 'review')::boolean, false) AS review, left(s.output, 40) AS head
+         FROM steps s JOIN runs r ON r.id = s.run_id JOIN tasks t ON t.id = r.task_id
+         WHERE t.workspace_id = $1 AND COALESCE(t.office_id, $3) = $2
+           AND (r.status = 'running' OR r.finished_at > now() - interval '20 seconds')
+         ORDER BY r.created_at, s.idx",
+    )
+    .bind(m.workspace_id)
+    .bind(office)
+    .bind(default)
+    .fetch_all(&st.db)
+    .await?;
+    for s in &mut steps {
+        if s.review && s.done {
+            s.verdict = s
+                .head
+                .as_deref()
+                .map(|h| if passed(h) { "pass" } else { "reject" });
+        }
+    }
     Ok(Json(
-        json!({ "agents": team, "working": working, "queued": queued }),
+        json!({ "agents": team, "working": working, "queued": queued, "steps": steps }),
     ))
 }
 
