@@ -119,38 +119,37 @@ struct LoginReq {
     password: String,
 }
 
-/// Five tries for one email within 15 minutes, then that email is locked out until they pass (`Throttle`), so a
-/// password can't be guessed by trying many. Counted per email, not per IP: behind a proxy every
-/// request has the proxy's address, and a forwarded-for header can be made up.
+/// Five tries for one account within 15 minutes, then it is locked out until they pass
+/// (`Throttle`), so a password can't be guessed by trying many. Counted per account, not per IP:
+/// behind a proxy every request has the proxy's address, and a forwarded-for header can be made
+/// up. Only existing accounts are counted (a bounded table), which lets someone who tries six
+/// times tell an existing email from an unknown one.
 async fn login(
     State(st): State<AppState>,
     Json(req): Json<LoginReq>,
 ) -> Result<Response, ApiError> {
-    let email = req.email.trim().to_lowercase();
     let wrong = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
             "이메일 또는 비밀번호가 맞지 않습니다",
         )
     };
-    if email.len() > 254 {
-        return Err(wrong()); // no address is that long; don't keep it as a key
-    }
-    if !st.logins.attempt(&email) {
+    let row: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
+            .bind(req.email.trim().to_lowercase())
+            .fetch_optional(&st.db)
+            .await?;
+    let key = row.as_ref().map(|r| r.0.to_string());
+    if key.as_deref().is_some_and(|k| !st.logins.attempt(k)) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
         ));
     }
-    let row: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
-            .bind(&email)
-            .fetch_optional(&st.db)
-            .await?;
     if !auth::verify_password(&req.password, row.as_ref().map(|r| r.1.as_str())) {
         return Err(wrong());
     }
-    st.logins.clear(&email);
+    st.logins.clear(key.as_deref().unwrap_or_default());
     Ok(with_cookie(
         auth::start_session(&st, row.unwrap().0).await?,
         StatusCode::NO_CONTENT,
