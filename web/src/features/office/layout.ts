@@ -7,6 +7,8 @@
 export type Pose = 'type' | 'sit' | 'doze' | 'stand.front' | 'stand.back'
 /** A place to be: feet position, the lane it is reached from, the pose there, and a draw order if not its y. */
 export type Spot = { x: number; y: number; lane: number; pose: Pose; z?: number }
+/** A light that stays on: it cuts a hole in the night (radius r) and tints it. */
+export type Light = { x: number; y: number; r: number; color: string }
 /** A piece of furniture: an atlas cell drawn by its bottom centre. */
 export type Prop = { name: string; x: number; y: number; z?: number }
 export type Layout = ReturnType<typeof layout>
@@ -25,7 +27,7 @@ export function layout(n: number) {
   const cx = deskX(cols - 1) + 52
   const lx = cx + 20 // the lounge's left edge
   const w = Math.ceil((lx + 180) / T) * T
-  const h = Math.ceil(Math.max(feet(rows - 1) + 32, WALL + 200) / T) * T
+  const h = Math.ceil(Math.max(feet(rows - 1) + 32, WALL + 180) / T) * T
 
   const desks: Spot[] = Array.from({ length: n }, (_, i) => {
     const y = feet(Math.floor(i / 4))
@@ -42,29 +44,39 @@ export function layout(n: number) {
     { name: 'floor.lamp', x: lx + 8, y: WALL + 40 },
     { name: 'counter.coffee', x: lx + 120, y: WALL + 34 },
     { name: 'fridge', x: lx + 156, y: WALL + 34 },
-    { name: 'armchair', x: lx + 24, y: WALL + 150 },
-    { name: 'side.table', x: lx + 46, y: WALL + 150 },
-    { name: 'beanbag', x: lx + 72, y: WALL + 160 },
-    { name: 'vending', x: lx + 124, y: WALL + 150 },
-    { name: 'plant.tall', x: lx + 160, y: WALL + 152 },
+    { name: 'armchair', x: lx + 24, y: WALL + 132 },
+    { name: 'side.table', x: lx + 46, y: WALL + 132 },
+    { name: 'beanbag', x: lx + 72, y: WALL + 142 },
+    { name: 'vending', x: lx + 124, y: WALL + 132 },
+    { name: 'plant.tall', x: lx + 160, y: WALL + 134 },
     { name: 'plant.big', x: cx, y: WALL + 22 },
+    { name: 'bookcase', x: 20, y: WALL + 10 },
+    { name: 'cabinet', x: 22, y: h - 8 },
+    { name: 'printer', x: 22, y: h - 22, z: h - 7 },
+    { name: 'plant.big', x: cx - 6, y: h - 6 },
+    ...(cols >= 2 ? [{ name: 'whiteboard', x: table.x + 52, y: WALL + 30 }] : []),
     { name: 'table.round', ...table },
     { name: 'chair.front', x: head.x, y: head.y - 2, z: head.y - 1 },
   ]
   const wallProps: Prop[] = [{ name: 'tv', x: sofa.x, y: WALL - 4 }]
+  const lights: Light[] = [
+    { x: lx + 8, y: WALL + 14, r: 60, color: '#f2c66d' }, // floor lamp
+    { x: lx + 124, y: WALL + 110, r: 30, color: '#8ab4f8' }, // vending machine
+    { x: lx + 120, y: WALL + 14, r: 26, color: '#f2c66d' }, // coffee machine
+  ]
   const lounge: Spot[] = [
     { x: sofa.x - 10, y: sofa.y - 4, lane: 0, pose: 'sit', z: sofa.y + 1 },
     { x: sofa.x + 10, y: sofa.y - 4, lane: 0, pose: 'sit', z: sofa.y + 1 },
-    { x: lx + 24, y: WALL + 146, lane: 0, pose: 'sit', z: WALL + 151 },
-    { x: lx + 72, y: WALL + 156, lane: 0, pose: 'doze', z: WALL + 161 },
+    { x: lx + 24, y: WALL + 128, lane: 0, pose: 'sit', z: WALL + 133 },
+    { x: lx + 72, y: WALL + 138, lane: 0, pose: 'doze', z: WALL + 143 },
     { x: lx + 120, y: WALL + 50, lane: 0, pose: 'stand.back' }, // coffee
-    { x: lx + 124, y: WALL + 166, lane: 0, pose: 'stand.back' }, // vending machine
-    { x: lx + 104, y: WALL + 112, lane: 0, pose: 'stand.front' }, // chatting
-    { x: lx + 140, y: WALL + 114, lane: 0, pose: 'stand.front' },
+    { x: lx + 124, y: WALL + 148, lane: 0, pose: 'stand.back' }, // vending machine
+    { x: lx + 100, y: WALL + 92, lane: 0, pose: 'stand.front' }, // chatting
+    { x: lx + 140, y: WALL + 94, lane: 0, pose: 'stand.front' },
   ]
   /** Somewhere open in the lounge, when every spot is taken. */
-  const open = (): Spot => ({ x: lx + 96 + Math.random() * 56, y: WALL + 96 + Math.random() * 36, lane: 0, pose: 'stand.front' })
-  return { w, h, cx, lx, cols, rows, desks, head, table, props, wallProps, lounge, open }
+  const open = (): Spot => ({ x: lx + 96 + Math.random() * 56, y: WALL + 84 + Math.random() * 20, lane: 0, pose: 'stand.front' })
+  return { w, h, cx, lx, cols, rows, desks, head, table, props, wallProps, lights, lounge, open }
 }
 
 /** Waypoints from `from` to `to`: out along the lane to the corridor, then into the target's lane. */

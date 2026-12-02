@@ -50,7 +50,8 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
   useLayoutEffect(() => {
     now.current = { agents, others, head, busy, onOpen }
   })
-  const scale = useRef(1)
+  const scale = useRef({ s: 1, css: 1 }) // canvas px and CSS px per art px
+  const hover = useRef<string>(undefined)
   const walkers = useRef(new Map<string, Walker>())
 
   useEffect(() => {
@@ -62,13 +63,15 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
     let raf = 0
 
     const fit = () => {
+      // whole-number scaling (DESIGN.md 3); below 2x, fill the width instead of staying tiny
       const dpr = devicePixelRatio || 1
-      const avail = c.parentElement!.clientWidth * dpr
-      const s = Math.max(1, Math.floor(avail / l.w))
-      scale.current = s
+      const avail = c.parentElement!.clientWidth
+      const s = Math.max(1, Math.floor((avail * dpr) / l.w))
+      const css = s >= 2 ? s / dpr : avail / l.w
+      scale.current = { s, css }
       c.width = l.w * s
       c.height = l.h * s
-      c.style.width = `${(l.w * s) / dpr}px`
+      c.style.width = `${l.w * css}px`
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -82,7 +85,7 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
       if (head) seats.set(head.name, l.head)
       for (const [name, seat] of seats) move(walkers.current, name, seat, busy.get(name), l, taken, dt)
       for (const name of walkers.current.keys()) if (!seats.has(name)) walkers.current.delete(name)
-      paint(g, a, l, scale.current, t / 1000, now.current.agents, others, busy, walkers.current)
+      paint(g, a, l, scale.current, t / 1000, now.current.agents, others, busy, walkers.current, hover.current)
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
@@ -94,9 +97,8 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
 
   /** Who is under the pointer, in art px. */
   const hit = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const k = (devicePixelRatio || 1) / scale.current
-    const x = e.nativeEvent.offsetX * k
-    const y = e.nativeEvent.offsetY * k
+    const x = e.nativeEvent.offsetX / scale.current.css
+    const y = e.nativeEvent.offsetY / scale.current.css
     let best: string | undefined
     let bestY = -1
     for (const [name, w] of walkers.current)
@@ -115,7 +117,11 @@ export default function Scene({ agents, busy, onOpen }: { agents: Agent[]; busy:
         const name = hit(e)
         if (name) onOpen(name)
       }}
-      onMouseMove={(e) => (e.currentTarget.style.cursor = hit(e) ? 'pointer' : '')}
+      onMouseMove={(e) => {
+        hover.current = hit(e)
+        e.currentTarget.style.cursor = hover.current ? 'pointer' : ''
+      }}
+      onMouseLeave={() => (hover.current = undefined)}
     />
   )
 }
@@ -177,31 +183,81 @@ function move(all: Map<string, Walker>, name: string, seat: Spot, work: Working 
   }
 }
 
-function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: number, agents: Agent[], others: Agent[], busy: Map<string, Working>, walkers: Map<string, Walker>) {
+const floors = new WeakMap<Layout, HTMLCanvasElement>()
+
+/** The floor, drawn once per layout: quiet walnut planks under the desks, slate carpet in the lounge. */
+function floor(l: Layout) {
+  let c = floors.get(l)
+  if (c) return c
+  c = document.createElement('canvas')
+  c.width = l.w
+  c.height = l.h - WALL
+  const g = c.getContext('2d')!
+  const split = Math.round(l.lx - 8)
+  for (let y = 0; y < c.height; y += 6) {
+    const row = y / 6
+    g.fillStyle = '#5a3b27'
+    g.fillRect(0, y, split, 6)
+    if (row % 3 === 0) {
+      g.fillStyle = 'rgba(122,82,54,0.6)' // a lit plank edge now and then
+      g.fillRect(0, y, split, 1)
+    }
+    g.fillStyle = 'rgba(11,15,19,0.55)'
+    g.fillRect(0, y + 5, split, 1)
+    for (let x = (row * 13) % 36; x < split; x += 36) g.fillRect(x, y, 1, 5) // plank ends
+  }
+  g.fillStyle = '#1f2a33'
+  g.fillRect(split, 0, l.w - split, c.height)
+  g.fillStyle = '#2c3a45'
+  for (let y = 0; y < c.height; y++) for (let x = split; x < l.w; x++) if ((x * 5 + y * 3) % 11 === 0 && (x + y) % 2 === 0) g.fillRect(x, y, 1, 1)
+  g.fillStyle = '#0b0f13'
+  g.fillRect(split, 0, 1, c.height)
+  floors.set(l, c)
+  return c
+}
+
+let night: HTMLCanvasElement | undefined
+
+function paint(
+  g: CanvasRenderingContext2D,
+  a: Atlas,
+  l: Layout,
+  { s, css }: { s: number; css: number },
+  t: number,
+  agents: Agent[],
+  others: Agent[],
+  busy: Map<string, Working>,
+  walkers: Map<string, Walker>,
+  hovered?: string,
+) {
   g.setTransform(s, 0, 0, s, 0, 0)
   g.imageSmoothingEnabled = false
   g.clearRect(0, 0, l.w, l.h)
   const tile = (name: string, x: number, y: number) => draw(g, a, name, x + T / 2, y + T)
 
-  // floor: wood under the desks, carpet in the lounge
-  for (let y = WALL; y < l.h; y += T)
-    for (let x = 0; x < l.w; x += T) {
-      const v = (x * 7 + y * 3) % 5 === 0 ? 1 : 0
-      tile(x < l.lx - 8 ? `floor.wood.${v}` : `floor.carpet.${v}`, x, y)
-    }
-  // back wall: plain above, windows over the desks, a clock and a picture in the lounge
+  g.drawImage(floor(l), 0, WALL)
+  // back wall: plain above; a band of windows over the desks; clock, picture and TV in the lounge
   for (let x = 0; x < l.w; x += T) {
     const i = x / T
     tile(`wall.${i % 2}`, x, 0)
     const lounge = x >= l.lx - 8
-    const low = lounge ? (i === Math.floor(l.lx / T) + 3 ? 'clock' : i === Math.floor(l.lx / T) + 5 ? 'poster' : 'baseboard') : i % 2 ? `window.${(i >> 1) % 2}` : 'baseboard'
-    tile(low, x, T)
+    const j = i - Math.floor(l.lx / T)
+    tile(lounge ? (j === 3 ? 'clock' : j === 5 ? 'poster' : 'wall.1') : `window.${i % 2}`, x, T)
   }
   for (const p of l.wallProps) draw(g, a, p.name, p.x, p.y)
+  g.fillStyle = '#5a3b27' // skirting board, then the wall's shadow on the floor
+  g.fillRect(0, WALL - 3, l.w, 2)
+  g.fillStyle = '#0b0f13'
+  g.fillRect(0, WALL - 1, l.w, 1)
+  const sh = g.createLinearGradient(0, WALL, 0, WALL + 10)
+  sh.addColorStop(0, 'rgba(11,15,19,0.45)')
+  sh.addColorStop(1, 'rgba(11,15,19,0)')
+  g.fillStyle = sh
+  g.fillRect(0, WALL, l.w, 10)
 
   const still_ = still()
   const items: { z: number; paint: () => void }[] = l.props.map((p) => ({ z: p.z ?? p.y, paint: () => draw(g, a, p.name, p.x, p.y) }))
-  const glows: { x: number; y: number }[] = []
+  const lights = [...l.lights]
   others.forEach((x, i) => {
     const d = l.desks[i]
     const on = busy.has(x.name)
@@ -210,11 +266,12 @@ function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: n
       { z: d.y - 12, paint: () => draw(g, a, 'desk', d.x, d.y - 12) },
       { z: d.y - 11.9, paint: () => draw(g, a, 'monitor', d.x - 6, top, false, on ? litScreen(a, cliColor(x.cli)) : a.img) },
       { z: d.y - 11.8, paint: () => draw(g, a, on ? 'lamp.on' : 'lamp.off', d.x + 14, top) },
+      { z: d.y - 11.7, paint: () => draw(g, a, i % 2 ? 'mug' : 'papers', d.x - 18, top + 1) },
       { z: d.y - 0.5, paint: () => draw(g, a, 'chair.back', d.x, d.y + 2) },
     )
-    if (on) glows.push({ x: d.x + 14, y: top - 8 })
+    if (on) lights.push({ x: d.x + 14, y: top - 6, r: 44, color: '#f2c66d' }, { x: d.x - 6, y: top - 9, r: 20, color: cliColor(x.cli) })
   })
-  if (busy.has('orchestrator')) glows.push({ x: l.table.x, y: l.table.y - 20 })
+  if (busy.has('orchestrator')) lights.push({ x: l.table.x, y: l.table.y - 24, r: 48, color: '#f2c66d' })
 
   for (const [name, w] of walkers) {
     const agent = agents.find((x) => x.name === name)
@@ -230,20 +287,39 @@ function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: n
   items.sort((p, q) => p.z - q.z)
   for (const it of items) it.paint()
 
-  // lamp light: a small warm pool around each lit lamp
+  // night: the room sinks into dark blue, except where a light is on
+  night ??= document.createElement('canvas')
+  if (night.width !== l.w || night.height !== l.h) {
+    night.width = l.w
+    night.height = l.h
+  }
+  const n = night.getContext('2d')!
+  n.globalCompositeOperation = 'source-over'
+  n.clearRect(0, 0, l.w, l.h)
+  n.fillStyle = 'rgba(6,10,22,0.46)'
+  n.fillRect(0, 0, l.w, l.h)
+  n.globalCompositeOperation = 'destination-out'
+  for (const { x, y, r } of lights) {
+    const gr = n.createRadialGradient(x, y, 0, x, y, r)
+    gr.addColorStop(0, 'rgba(0,0,0,1)')
+    gr.addColorStop(0.5, 'rgba(0,0,0,0.6)')
+    gr.addColorStop(1, 'rgba(0,0,0,0)')
+    n.fillStyle = gr
+    n.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+  g.drawImage(night, 0, 0)
   g.globalCompositeOperation = 'lighter'
-  for (const { x, y } of glows) {
-    const r = g.createRadialGradient(x, y, 0, x, y, 30)
-    r.addColorStop(0, 'rgba(242,198,109,0.22)')
-    r.addColorStop(1, 'rgba(242,198,109,0)')
-    g.fillStyle = r
-    g.fillRect(x - 30, y - 30, 60, 60)
+  for (const { x, y, r, color } of lights) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r * 0.7)
+    gr.addColorStop(0, `${color}30`)
+    gr.addColorStop(1, `${color}00`)
+    g.fillStyle = gr
+    g.fillRect(x - r, y - r, r * 2, r * 2)
   }
   g.globalCompositeOperation = 'source-over'
 
-  // name tags over the heads; drawn at full resolution so the text stays sharp
-  const dpr = devicePixelRatio || 1
-  const px = 11 * dpr / s // 11 CSS px in art px
+  // name tags: only for whoever is working or under the pointer (the side panel lists everyone)
+  const px = 11 / css // 11 CSS px in art px
   g.font = `600 ${px}px Pretendard, system-ui, sans-serif`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
@@ -252,6 +328,7 @@ function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: n
   const lh = px * 1.6
   for (const [name, w] of [...walkers].sort((p, q) => q[1].y - p[1].y)) {
     const on = busy.has(name)
+    if (!on && name !== hovered) continue
     const tw = g.measureText(name).width + px
     let y = w.y - (w.path.length === 0 && w.at.pose === 'type' ? 60 : 38) // at a desk: above the monitor
     for (let moved = true; moved; ) {
@@ -263,7 +340,7 @@ function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: n
         }
     }
     placed.push({ x0: w.x - tw / 2, x1: w.x + tw / 2, y })
-    g.fillStyle = on ? LAMP : 'rgba(14,19,23,0.75)'
+    g.fillStyle = on ? LAMP : 'rgba(14,19,23,0.85)'
     g.beginPath()
     g.roundRect(w.x - tw / 2, y - px * 0.75, tw, px * 1.5, px * 0.75)
     g.fill()
@@ -271,4 +348,3 @@ function paint(g: CanvasRenderingContext2D, a: Atlas, l: Layout, s: number, t: n
     g.fillText(name, w.x, y + px * 0.05)
   }
 }
-
