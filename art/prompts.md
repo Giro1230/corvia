@@ -12,7 +12,7 @@
    - 칸이 밀렸거나 그림이 칸 경계를 넘으면 그 시트를 다시 생성한다.
 5. 모든 시트를 자른 뒤 묶기: `python3 tools/art/pack.py` → `web/public/office/atlas.png` · `atlas.json`
 
-캐릭터는 **걷기 시트를 먼저** 만든다. 동작 시트를 만들 때 걷기 시트를 참고 이미지로 같이 넣고, 동작 시트는 걷기 시트의 크기 비율을 그대로 쓴다 (slice.py가 알아서 맞춘다).
+캐릭터는 **걷기 시트를 먼저** 만든다. 동작 시트를 만들 때 걷기 시트를 참고 이미지로 같이 넣고 (프롬프트에도 같은 생김새 문구가 들어간다. 그림만 주면 머리 모양이 다른 기본형 쪽으로 바뀌곤 한다), 동작 시트는 걷기 시트의 크기 비율을 그대로 쓴다 (slice.py가 알아서 맞춘다).
 
 ## 공통 문구
 
@@ -77,8 +77,8 @@ Character rules: one young office worker, chibi proportions (head about a third 
 |---|---|
 | C1 | short neat hair, crew-neck sweater |
 | C2 | long straight hair past the shoulders, open cardigan over a t-shirt |
-| C3 | messy hair, hoodie with the hood down, headphones around the neck |
-| C4 | curly hair, button shirt with rolled-up sleeves |
+| C3 | short spiky messy hair (straight, pointed tufts, not curly), hoodie with the hood down, headphones around the neck |
+| C4 | round curly hair (tight soft curls), button shirt with rolled-up sleeves |
 
 ## C1~C4 걷기 — 4 × 4, 1024 × 1024
 
@@ -93,7 +93,7 @@ Row 4: standing facing the viewer, 2 frames of a gentle idle breathing; standing
 ## C1~C4 동작 — 4 × 4, 1024 × 1024 (걷기 시트를 참고 이미지로 같이 넣기)
 
 ```
-The same character as in the reference image (same face, hair, clothes, proportions and pixel scale), a sprite sheet, 4 columns by 4 rows:
+The same character as in the reference image: <LOOK>. Keep exactly the same face, hairstyle and hair shape, clothes, proportions and pixel scale as the reference; do not change the hair into another style. A sprite sheet, 4 columns by 4 rows:
 Row 1: sitting on an invisible seat seen from behind, typing on an invisible keyboard, 4 frames.
 Row 2: sitting on an invisible seat facing the viewer, relaxed, 2 frames; sitting facing the viewer and dozing off with the head tilted, 2 frames.
 Row 3: standing facing left and holding out a sheet of paper with one hand, 2 frames; standing facing left and reaching out to take something, 2 frames.
