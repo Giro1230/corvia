@@ -25,6 +25,7 @@ COLOURS = {
     "e": "f2c66d",  # lamp: eyes
     "f": "f8dc9a",  # lamp light: eye glow
     "E": "efe7d8",  # cream: eye shine
+    "r": "bf3a34",  # red: blush
 }
 
 # stamps: (left, top, rows); "." leaves the head as it is, letters paint over it
@@ -37,28 +38,27 @@ o454oo443o
 ...o443o..
 """)
 EYE = """
-..oooo..
-.oEEfeo.
-oEEffeeo
-oEfeeeeo
-oeeeeeeo
-.oeeeeo.
-..oooo..
+..oo..
+.oooo.
+oEEooo
+oEEooo
+ooooEo
+oeeeeo
+oeffeo
+.oeeo.
 """
-BEAK = (12, 19, """
-oKKKKkko
-oKKKkkko
-.oKKkko.
-.oKKkko.
-..oKko..
-..oKko..
-...oo...
+BEAK = (13, 18, """
+oKKkko
+oKKkko
+.oKko.
+.oKko.
+..oo..
 """)
-STAMPS = [TUFT, (7, 12, EYE), (17, 12, EYE), BEAK]
+STAMPS = [TUFT, (8, 11, EYE), (18, 11, EYE), BEAK, (8, 20, "rr"), (22, 20, "rr")]
 
 
 def head():
-    cx, cy, r = 15.5, 17.5, 12.5
+    cx, cy, r = 15.5, 18, 12.5
     lx, ly, lz = -0.55, -0.6, 0.58  # light from the upper left, as everywhere in the art
     g = [["."] * N for _ in range(N)]
     for y in range(N):
