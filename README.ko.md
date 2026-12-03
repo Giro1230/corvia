@@ -48,7 +48,7 @@ flowchart LR
 
 ## 빠른 시작
 
-**준비물**: [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs)(러너 설치용), 로그인된 AI CLI 하나 이상(`claude` · `codex` · `agy`)
+**준비물**: [Docker](https://docs.docker.com/get-docker/), 로그인된 AI CLI 하나 이상(`claude` · `codex` · `agy`)
 
 **1. 서버**
 
@@ -64,7 +64,7 @@ docker compose logs server | grep setup
 **2. 러너** (AI CLI가 있는 PC에서)
 
 ```bash
-cargo install --path crates/corvia
+curl -fsSL https://raw.githubusercontent.com/Giro1230/corvia/main/install.sh | sh   # macOS · Linux, 소스에서: cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # 설정 → + 러너 연결에 나오는 명령
 corvia runner install    # 백그라운드에서 실행, 재부팅 후에도 자동으로
 ```
@@ -123,11 +123,11 @@ corvia runner project add ~/code/my-app
 <summary><b>서버 없이 한 번만 돌려 보기</b></summary>
 
 ```bash
-cargo run -- runner --local "Rust로 섭씨를 화씨로 바꾸는 함수를 짜고 리뷰해줘"
-cargo run -- runner --scan     # 설치된 CLI와 스킬 확인
+corvia runner --local "Rust로 섭씨를 화씨로 바꾸는 함수를 짜고 리뷰해줘"
+corvia runner --scan     # 설치된 CLI와 스킬 확인
 ```
 
-`agents/*.md` · `skills/*.md` 파일로 팀을 정의합니다.
+클론한 `corvia` 폴더에서 실행하세요. 팀은 그 폴더의 `agents/*.md` · `skills/*.md` 파일에서 읽습니다.
 </details>
 
 ## 인터넷 서버에 올리기

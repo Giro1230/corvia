@@ -44,7 +44,7 @@ export function SettingsPage() {
           <p>{t('pairRun')}</p>
           <Command text={`corvia runner login ${location.origin} ${code}\ncorvia runner install`} />
           <p className="text-xs text-muted-foreground">
-            {t('pairInstall')} <code className="font-mono">cargo install --path crates/corvia</code>
+            {t('pairInstall')} <code className="font-mono break-all">curl -fsSL https://raw.githubusercontent.com/Giro1230/corvia/main/install.sh | sh</code>
           </p>
         </section>
       )}

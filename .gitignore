@@ -11,3 +11,4 @@ art/cells/
 
 # local editor / Claude Code settings
 .claude/
+dist/

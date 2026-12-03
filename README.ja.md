@@ -48,7 +48,7 @@ flowchart LR
 
 ## クイックスタート
 
-**必要なもの**：[Docker](https://docs.docker.com/get-docker/)、[Rust](https://rustup.rs)（ランナーのインストール用）、ログイン済みの AI CLI ひとつ以上（`claude`・`codex`・`agy`）
+**必要なもの**：[Docker](https://docs.docker.com/get-docker/)、ログイン済みの AI CLI ひとつ以上（`claude`・`codex`・`agy`）
 
 **1. サーバー**
 
@@ -64,7 +64,7 @@ docker compose logs server | grep setup
 **2. ランナー**（AI CLI がある PC で）
 
 ```bash
-cargo install --path crates/corvia
+curl -fsSL https://raw.githubusercontent.com/Giro1230/corvia/main/install.sh | sh   # macOS・Linux、ソースから: cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # 設定 → + ランナーを接続 に表示されるコマンド
 corvia runner install    # バックグラウンドで実行、再起動後も自動で
 ```
@@ -123,11 +123,11 @@ corvia runner project add ~/code/my-app
 <summary><b>サーバーなしで一度だけ試す</b></summary>
 
 ```bash
-cargo run -- runner --local "摂氏を華氏に変換する Rust の関数を書いてレビューして"
-cargo run -- runner --scan     # インストール済みの CLI とスキルを確認
+corvia runner --local "摂氏を華氏に変換する Rust の関数を書いてレビューして"
+corvia runner --scan     # インストール済みの CLI とスキルを確認
 ```
 
-チームは `agents/*.md`・`skills/*.md` ファイルで定義します。
+クローンした `corvia` フォルダで実行してください。チームはそのフォルダの `agents/*.md`・`skills/*.md` から読み込みます。
 </details>
 
 ## インターネット上のサーバーに置く

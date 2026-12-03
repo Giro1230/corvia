@@ -48,7 +48,7 @@ The server only keeps plans, status and history. The CLIs always run **on each p
 
 ## Quick start
 
-**You need**: [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) (to install the runner), and at least one AI CLI you're logged in to (`claude`, `codex`, `agy`).
+**You need**: [Docker](https://docs.docker.com/get-docker/) and at least one AI CLI you're logged in to (`claude`, `codex`, `agy`).
 
 **1. Server**
 
@@ -64,7 +64,7 @@ Open the `first-run setup: open /?setup=…` link as `http://localhost:3000/?set
 **2. Runner** (on a machine with an AI CLI)
 
 ```bash
-cargo install --path crates/corvia
+curl -fsSL https://raw.githubusercontent.com/Giro1230/corvia/main/install.sh | sh   # macOS · Linux; from source: cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # the command shown in Settings → + Connect a runner
 corvia runner install    # runs in the background, and again after a restart
 ```
@@ -123,11 +123,11 @@ Changes apply **from the next task**; past tasks keep the settings they ran with
 <summary><b>Try it once without a server</b></summary>
 
 ```bash
-cargo run -- runner --local "Write a Rust function that converts Celsius to Fahrenheit, then review it"
-cargo run -- runner --scan     # installed CLIs and skills
+corvia runner --local "Write a Rust function that converts Celsius to Fahrenheit, then review it"
+corvia runner --scan     # installed CLIs and skills
 ```
 
-The team is defined by `agents/*.md` and `skills/*.md` files.
+Run it in the cloned `corvia` folder: the team is read from its `agents/*.md` and `skills/*.md` files.
 </details>
 
 ## Put it on a server

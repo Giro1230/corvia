@@ -18,6 +18,8 @@ services:
     restart: unless-stopped
 
   server:
+    # the release image; without network access to it, built from this folder instead
+    image: ghcr.io/giro1230/corvia:${CORVIA_VERSION:-latest}
     build: .
     environment:
       DATABASE_URL: postgres://corvia:${POSTGRES_PASSWORD:-corvia}@db/corvia

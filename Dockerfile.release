@@ -1,0 +1,12 @@
+# The release image (.github/workflows/release.yml): prebuilt binaries in dist/<arch>/ and the
+# built web app in web/dist. To build from source, use Dockerfile.
+FROM debian:stable-slim
+ARG TARGETARCH
+RUN useradd --system corvia
+COPY dist/${TARGETARCH}/corvia /usr/local/bin/corvia
+COPY web/dist /app/web/dist
+WORKDIR /app
+USER corvia
+ENV CORVIA_ADDR=0.0.0.0:3000
+EXPOSE 3000
+CMD ["corvia", "server"]
