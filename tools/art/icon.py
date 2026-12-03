@@ -2,8 +2,9 @@
 
     python3 tools/art/icon.py [preview.png]
 
-The head is a lit sphere banded into the night ramp; the tuft, eyes and beak are stamped on by hand
-below. Colours are DESIGN.md 3 palette entries; the eyes are the lamp, the app's "working" light.
+A round, nearly flat dark head (a small sheen top left, shade bottom right); the tuft, eyes and beak
+are stamped on by hand below. Colours are DESIGN.md 3 palette entries; the beak is the lamp, the
+app's "working" light.
 A preview path also writes a PNG (x8, then 16, 32 and 64 px on dark and light) to look at.
 """
 
@@ -14,51 +15,42 @@ from common import ROOT, rgb, write_png
 
 N = 32
 COLOURS = {
-    "o": "0b0f13",  # outline
-    "1": "141b22",  # night 1: rim shadow
+    "o": "0b0f13",  # outline, eyes
     "2": "1f2a33",  # night 2: shade
     "3": "2c3a45",  # night 3: face
-    "4": "3d4f5c",  # wall 1: lit
-    "5": "566b7a",  # wall 2: sheen
-    "k": "5b6b78",  # metal 1: beak
-    "K": "8a98a5",  # metal 2: beak ridge
-    "e": "f2c66d",  # lamp: eyes
-    "f": "f8dc9a",  # lamp light: eye glow
+    "4": "3d4f5c",  # wall 1: sheen, tuft
+    "e": "f2c66d",  # lamp: beak
+    "f": "f8dc9a",  # lamp light: beak shine
     "E": "efe7d8",  # cream: eye shine
-    "r": "bf3a34",  # red: blush
 }
 
 # stamps: (left, top, rows); "." leaves the head as it is, letters paint over it
-TUFT = (11, 1, """
-.oo....oo.
-o45o..o44o
-o454oo443o
-.o445443o.
-..o4444o..
-...o443o..
+TUFT = (12, 1, """
+....oo.....
+...o44o....
+..o443o.oo.
+..o43o.o43o
+...o3oo43o.
+...o3333o..
 """)
 EYE = """
-..oo..
-.oooo.
-oEEooo
-oEEooo
-ooooEo
-oeeeeo
-oeffeo
-.oeeo.
+.ooo.
+oEEoo
+oEEoo
+ooooo
+ooooo
+.ooo.
 """
-BEAK = (13, 18, """
-oKKkko
-oKKkko
-.oKko.
-.oKko.
+BEAK = (13, 20, """
+oeeeeo
+.ofeo.
 ..oo..
 """)
-STAMPS = [TUFT, (8, 11, EYE), (18, 11, EYE), BEAK, (8, 20, "rr"), (22, 20, "rr")]
+STAMPS = [TUFT, (9, 13, EYE), (19, 13, EYE), BEAK]
 
 
 def head():
-    cx, cy, r = 15.5, 18, 12.5
+    cx, cy, r = 15.5, 17.5, 12.6
     lx, ly, lz = -0.55, -0.6, 0.58  # light from the upper left, as everywhere in the art
     g = [["."] * N for _ in range(N)]
     for y in range(N):
@@ -68,7 +60,7 @@ def head():
             if d > 1:
                 continue
             lit = nx * lx + ny * ly + math.sqrt(1 - d) * lz
-            g[y][x] = "5" if lit > 0.96 else "4" if lit > 0.72 else "3" if lit > 0.3 else "2" if lit > -0.15 else "1"
+            g[y][x] = "4" if lit > 0.97 else "3" if lit > -0.4 else "2"  # nearly flat: cute reads simple
     # 1px outline on every head pixel that touches the outside
     edge = [
         (x, y)
