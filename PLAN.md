@@ -408,7 +408,7 @@ AI 사용료는 사용자의 구독에서 나가므로, 과금한다면 **오케
   - GitHub OAuth → 팀 기능(Step 9) 때
   - 로그인 시도 횟수 제한 → 인터넷에 노출하기 전 (코드에 `ponytail:` 표시)
   - 라우터 · TanStack Query → 화면이 늘어나는 Step 4
-  - `LICENSE-AGPL` 원문 파일 → 공개(Step 5.5) 전까지 추가
+  - `LICENSE-AGPL` 원문 파일 ✅ (2026-12-03, gnu.org 원문 그대로)
 
 ### Step 3. 러너 페어링 + 원격 실행 ✅
 - 페어링: 웹에서 8자리 코드 발급(10분, 1회용) → `corvia runner login <서버 URL> <코드>` → 러너 토큰을 `~/.config/corvia/runner.json`(권한 600)에 저장. `CORVIA_RUNNER_CONFIG`로 경로 변경 가능
