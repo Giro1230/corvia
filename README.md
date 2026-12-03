@@ -59,6 +59,48 @@ corvia runner
 **작업** 화면에 할 일을 쓰고 **맡기기**(⌘↵).
 팀장(orchestrator)이 계획을 세워 팀원에게 나누고, 단계별 결과가 실시간으로 표시됩니다.
 
+## 인터넷 서버에 올리기 (팀이 같이 쓸 때)
+
+서버는 `127.0.0.1:3000`(그 서버 안)에만 열립니다. 바깥에서는 HTTPS 프록시를 거쳐서만 들어오게 합니다.
+아래는 도메인 `corvia.example.com`을 서버 IP에 연결해 둔 리눅스 서버 기준입니다.
+
+**1. 처음 켜기 전에** 저장소 폴더에 `.env`를 만듭니다. DB 비밀번호는 DB를 처음 만들 때만 정해지니 꼭 먼저 바꿉니다.
+
+```bash
+cat > .env <<'EOF'
+POSTGRES_PASSWORD=길고-아무도-모르는-값
+CORVIA_COOKIE_SECURE=true
+EOF
+docker compose up -d
+docker compose logs server | grep setup
+```
+
+**2. HTTPS 프록시**로 [Caddy](https://caddyserver.com/docs/install)를 씁니다. 인증서를 자동으로 받고, 러너가 쓰는 WebSocket도 그대로 넘겨 줍니다. `/etc/caddy/Caddyfile`:
+
+```
+corvia.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+`https://corvia.example.com/?setup=…`로 관리자를 만들고, 설정 화면에서 팀원을 초대합니다.
+
+**3. 러너**는 각자 PC에서 `https://` 주소로 짝짓습니다. 연결은 자동으로 암호화됩니다(`wss://`).
+
+```bash
+corvia runner login https://corvia.example.com ABCD-EFGH
+```
+
+**지켜야 할 것**
+- 방화벽은 80 · 443만 엽니다. 3000(서버)과 5433(DB)은 이 서버 안에서만 열려 있어야 합니다.
+- `CORVIA_COOKIE_SECURE=true`가 없으면 로그인 쿠키가 HTTP로도 오갑니다. HTTPS 뒤에서는 반드시 켭니다.
+- 백업: `docker compose exec db pg_dump -U corvia corvia > corvia-$(date +%F).sql`
+- 업데이트: `git pull && docker compose up -d --build`. DB 변경은 서버가 시작할 때 자동으로 적용됩니다.
+
 ## 코드 고치게 하기 (프로젝트)
 
 에이전트가 실제 파일을 수정하게 하려면, 러너 PC에서 git 저장소를 등록하고 러너를 다시 켭니다.
@@ -121,7 +163,7 @@ cargo run -- runner --scan
 | `DATABASE_URL` | (필수) | Postgres 연결 문자열 |
 | `CORVIA_ADDR` | `127.0.0.1:3000` | 서버 주소 (Docker에서는 `0.0.0.0:3000`) |
 | `CORVIA_WEB_DIR` | `web/dist` | 웹 빌드 폴더 |
-| `CORVIA_COOKIE_SECURE` | `false` | HTTPS 뒤에서는 `true` |
+| `CORVIA_COOKIE_SECURE` | `false` | HTTPS 뒤에서는 `true` ([서버에 올리기](#인터넷-서버에-올리기-팀이-같이-쓸-때)) |
 | `CORVIA_SETUP_TOKEN` | 무작위 | 첫 설정 토큰을 직접 지정 |
 | `CORVIA_GITHUB_TOKEN` | (없음) | 스킬 화면의 GitHub 검색에 쓰는 토큰(공개 저장소만 읽는 fine-grained 토큰 권장. 비공개 저장소는 결과에서 빼지만 권한을 줄 필요가 없음). 있으면 SKILL.md 파일을 바로 찾고, 없으면 저장소로 찾음(요청 한도가 낮음) |
 | `POSTGRES_PASSWORD` | `corvia` | docker compose의 DB 비밀번호 |
