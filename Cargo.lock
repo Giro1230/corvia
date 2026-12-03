@@ -347,7 +347,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "corvia"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "corvia-core",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "corvia-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "corvia-runner"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "corvia-core",
  "futures-util",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "corvia-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "axum",
