@@ -1,6 +1,7 @@
+import type { Lang } from './i18n'
 // Server response shapes.
 export type Workspace = { id: string; name: string; role: string }
-export type Me = { id: string; email: string; name: string; workspaces: Workspace[] }
+export type Me = { id: string; email: string; name: string; lang: Lang | null; workspaces: Workspace[] }
 
 export type Agent = {
   name: string

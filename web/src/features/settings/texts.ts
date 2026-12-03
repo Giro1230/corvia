@@ -5,6 +5,8 @@ export const t = texts(
     // SettingsPage
     runners: '러너',
     runnersIntro: '러너는 내 PC에서 claude · codex · agy를 실행하는 프로그램입니다. 내 로그인 그대로 쓰고, 코드는 PC 밖으로 나가지 않습니다.',
+    lang: '언어',
+    langText: '화면과 새로 맡기는 작업에 쓰는 언어입니다. 계정에 저장되어 어느 기기에서 로그인해도 같습니다.',
     connect: '러너 연결',
     pairHow: '러너 연결 방법',
     close: '닫기',
@@ -91,6 +93,8 @@ export const t = texts(
   {
     runners: 'Runners',
     runnersIntro: 'A runner is a program on your PC that runs claude, codex and agy. It uses your own logins, and your code never leaves your PC.',
+    lang: 'Language',
+    langText: 'Used for the screens and for tasks you assign from now on. Saved to your account, so every device you sign in on uses it.',
     connect: 'Connect a runner',
     pairHow: 'How to connect a runner',
     close: 'Close',
@@ -173,6 +177,8 @@ export const t = texts(
   {
     runners: 'ランナー',
     runnersIntro: 'ランナーは、自分の PC で claude・codex・agy を実行するプログラムです。自分のログインをそのまま使い、コードが PC の外に出ることはありません。',
+    lang: '言語',
+    langText: '画面と、これから依頼するタスクに使う言語です。アカウントに保存されるので、どの端末でログインしても同じです。',
     connect: 'ランナーを接続',
     pairHow: 'ランナーの接続方法',
     close: '閉じる',

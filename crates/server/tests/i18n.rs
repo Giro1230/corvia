@@ -71,3 +71,21 @@ async fn errors_follow_accept_language(db: PgPool) {
         "{body}"
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn account_keeps_its_language(db: PgPool) {
+    let router = app(AppState::new(db.clone(), false, "t".into()), "/nonexistent");
+    let (cookie, _) = setup_admin(&router, "t").await;
+    let me = |r| call_in(r, None, "GET", "/api/me", Some(&cookie), Value::Null);
+    assert_eq!(me(&router).await.1["lang"], "ko"); // set up without Accept-Language
+
+    let set = |l: &str| json!({ "lang": l });
+    let (status, _) = call_in(&router, None, "PATCH", "/api/me", Some(&cookie), set("ja")).await;
+    assert_eq!(status, 204);
+    assert_eq!(me(&router).await.1["lang"], "ja");
+
+    let (status, _) = call_in(&router, None, "PATCH", "/api/me", Some(&cookie), set("fr")).await;
+    assert_eq!(status, 400);
+    let (status, _) = call_in(&router, None, "PATCH", "/api/me", None, set("en")).await;
+    assert_eq!(status, 401);
+}

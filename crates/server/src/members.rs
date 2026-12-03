@@ -347,12 +347,13 @@ async fn signup(
     let hash = auth::hash_password(&req.password);
     let mut tx = st.db.begin().await?;
     let user: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
+        "INSERT INTO users (email, name, password_hash, lang) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO NOTHING RETURNING id",
     )
     .bind(&email)
     .bind(name)
     .bind(&hash)
+    .bind(crate::i18n::lang().code())
     .fetch_optional(&mut *tx)
     .await?;
     let user = user.ok_or_else(|| {

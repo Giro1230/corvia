@@ -18,7 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/setup", get(setup_status).post(setup))
         .route("/login", post(login))
         .route("/logout", post(logout))
-        .route("/me", get(me).delete(delete_account))
+        .route("/me", get(me).patch(update_me).delete(delete_account))
         .route("/w/{workspace_id}", get(workspace).delete(delete_workspace))
 }
 
@@ -100,11 +100,12 @@ async fn setup(
         ));
     }
     let user_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO users (email, name, password_hash, lang) VALUES ($1, $2, $3, $4) RETURNING id",
     )
     .bind(&email)
     .bind(name)
     .bind(&hash)
+    .bind(crate::i18n::lang().code())
     .fetch_one(&mut *tx)
     .await?;
     let ws_id: Uuid = sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ($1) RETURNING id")
@@ -193,12 +194,14 @@ struct Me {
     id: Uuid,
     email: String,
     name: String,
+    /// the language picked on any device (null: never picked)
+    lang: Option<String>,
     workspaces: Vec<WorkspaceRow>,
 }
 
 async fn me(State(st): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
-    let (email, name): (String, String) =
-        sqlx::query_as("SELECT email, name FROM users WHERE id = $1")
+    let (email, name, lang): (String, String, Option<String>) =
+        sqlx::query_as("SELECT email, name, lang FROM users WHERE id = $1")
             .bind(user.id)
             .fetch_one(&st.db)
             .await?;
@@ -213,8 +216,34 @@ async fn me(State(st): State<AppState>, user: CurrentUser) -> Result<Json<Me>, A
         id: user.id,
         email,
         name,
+        lang,
         workspaces,
     }))
+}
+
+#[derive(Deserialize)]
+struct MeUpdate {
+    lang: String,
+}
+
+async fn update_me(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Json(req): Json<MeUpdate>,
+) -> Result<StatusCode, ApiError> {
+    if !matches!(req.lang.as_str(), "ko" | "en" | "ja") {
+        return Err(bad(&tr!(
+            "언어는 ko · en · ja 중 하나입니다",
+            "Language must be ko, en or ja",
+            "言語は ko・en・ja のいずれかです"
+        )));
+    }
+    sqlx::query("UPDATE users SET lang = $2 WHERE id = $1")
+        .bind(user.id)
+        .bind(&req.lang)
+        .execute(&st.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn workspace(State(st): State<AppState>, m: Member) -> Result<Json<WorkspaceRow>, ApiError> {

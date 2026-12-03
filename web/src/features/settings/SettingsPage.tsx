@@ -1,6 +1,7 @@
 import { Plus, Trash2, X } from 'lucide-react'
 import { useWorkspace } from '@/app/workspace'
 import { Callout } from '@/components/Callout'
+import { LangSelect } from '@/components/LangSelect'
 import { Confirm } from '@/components/Confirm'
 import { Button } from '@/components/ui/button'
 import { cliColor } from '@/lib/cli'
@@ -66,6 +67,16 @@ export function SettingsPage() {
           <Command text={`corvia runner project add ~/code/my-app\ncorvia runner`} />
         </div>
       </details>
+
+      <section aria-labelledby="lang-h" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
+        <div className="grid flex-1 gap-1">
+          <h2 id="lang-h" className="font-medium">
+            {t('lang')}
+          </h2>
+          <p className="max-w-prose text-muted-foreground">{t('langText')}</p>
+        </div>
+        <LangSelect plain className="w-36" />
+      </section>
 
       <Members />
       <Audit />
