@@ -29,7 +29,7 @@ pub struct Config {
     pub projects: BTreeMap<String, PathBuf>,
 }
 
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
 }
 

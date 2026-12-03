@@ -66,10 +66,10 @@ docker compose logs server | grep setup
 ```bash
 cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # 설정 → + 러너 연결에 나오는 명령
-corvia runner
+corvia runner install    # 백그라운드에서 실행, 재부팅 후에도 자동으로
 ```
 
-설정 화면에 "연결됨"과 CLI 목록이 보이면 준비 끝입니다.
+설정 화면에 "연결됨"과 CLI 목록이 보이면 준비 끝입니다. `corvia runner status`로 실행 중인지와 최근 로그를 보고, `corvia runner uninstall`로 멈춥니다. 터미널에서 직접 돌리려면 `corvia runner`.
 
 **3. 첫 작업**
 
@@ -80,11 +80,10 @@ corvia runner
 <details>
 <summary><b>코드 고치게 하기 (프로젝트)</b></summary>
 
-러너 PC에서 git 저장소를 등록하고 러너를 다시 켭니다.
+러너 PC에서 git 저장소를 등록합니다. 백그라운드로 설치한 러너는 알아서 다시 시작해 서버에 알립니다.
 
 ```bash
 corvia runner project add ~/code/my-app
-corvia runner
 ```
 
 작업을 맡길 때 프로젝트를 고르면:

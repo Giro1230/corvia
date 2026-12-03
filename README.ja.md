@@ -66,10 +66,10 @@ docker compose logs server | grep setup
 ```bash
 cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # 設定 → + ランナーを接続 に表示されるコマンド
-corvia runner
+corvia runner install    # バックグラウンドで実行、再起動後も自動で
 ```
 
-設定画面でランナーが「接続中」になり、CLI の一覧が見えれば準備完了です。
+設定画面でランナーが「接続中」になり、CLI の一覧が見えれば準備完了です。`corvia runner status` で実行中かどうかと最近のログを確認し、`corvia runner uninstall` で止めます。ターミナルで直接動かすなら `corvia runner`。
 
 **3. 最初のタスク**
 
@@ -80,11 +80,10 @@ corvia runner
 <details>
 <summary><b>コードを編集させる（プロジェクト）</b></summary>
 
-ランナーの PC で git リポジトリを登録し、ランナーを再起動します。
+ランナーの PC で git リポジトリを登録します。バックグラウンドにインストールしたランナーは自動で再起動してサーバーに知らせます。
 
 ```bash
 corvia runner project add ~/code/my-app
-corvia runner
 ```
 
 タスクを依頼するときにプロジェクトを選ぶと：

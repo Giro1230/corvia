@@ -66,10 +66,10 @@ Open the `first-run setup: open /?setup=…` link as `http://localhost:3000/?set
 ```bash
 cargo install --path crates/corvia
 corvia runner login http://localhost:3000 ABCD-EFGH   # the command shown in Settings → + Connect a runner
-corvia runner
+corvia runner install    # runs in the background, and again after a restart
 ```
 
-When Settings shows the runner as connected, with its CLIs, you're ready.
+When Settings shows the runner as connected, with its CLIs, you're ready. `corvia runner status` shows it is running and its last log lines; `corvia runner uninstall` stops it. To run it in a terminal instead, use `corvia runner`.
 
 **3. First task**
 
@@ -80,11 +80,10 @@ Write it on the **Tasks** page and press **Assign** (⌘↵). Each step's result
 <details>
 <summary><b>Let agents edit code (projects)</b></summary>
 
-Register a git repository on the runner's machine and restart the runner.
+Register a git repository on the runner's machine. A runner installed in the background restarts by itself to report it.
 
 ```bash
 corvia runner project add ~/code/my-app
-corvia runner
 ```
 
 Pick the project when you assign a task:

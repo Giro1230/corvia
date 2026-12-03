@@ -1,11 +1,16 @@
 use corvia_core::protocol::RunEvent;
-use corvia_runner::{local, remote, scan};
+use corvia_runner::{local, remote, scan, service};
 use std::{path::Path, process::exit};
 
 const USAGE: &str = "usage:
-  corvia server                   run the server (needs DATABASE_URL; CORVIA_ADDR defaults to 127.0.0.1:3000)
-  corvia runner --local \"task\"    run once on this PC (agents/ and skills/ from the current folder)
-  corvia runner --scan            list installed CLIs and skills";
+  corvia server                     run the server (needs DATABASE_URL; CORVIA_ADDR defaults to 127.0.0.1:3000)
+  corvia runner login <url> <code>  pair this PC with a server (the command shown in Settings)
+  corvia runner install             run the runner in the background, also after a restart
+  corvia runner status              is it running, and its last log lines
+  corvia runner uninstall           stop running it in the background
+  corvia runner                     run it here, in this terminal
+  corvia runner --local \"task\"      run once on this PC (agents/ and skills/ from the current folder)
+  corvia runner --scan              list installed CLIs and skills";
 
 #[tokio::main]
 async fn main() {
@@ -16,25 +21,27 @@ async fn main() {
         ["runner"] => remote::serve().await,
         ["runner", "login", server, code] => remote::login(server, code).await.map(|path| {
             println!(
-                "paired. token saved to {}\nnow run: corvia runner",
+                "paired. token saved to {}\n\
+                 now run: corvia runner install   (in the background, from now on)\n\
+                 or:      corvia runner           (in this terminal)",
                 path.display()
             )
         }),
+        ["runner", "install"] => service::install().map(|m| println!("{m}")),
+        ["runner", "uninstall"] => service::uninstall().map(|m| println!("{m}")),
+        ["runner", "status"] => service::status().map(|m| println!("{m}")),
         ["runner", "project", "add", path, rest @ ..] if rest.len() <= 1 => {
             remote::add_project(Path::new(path), rest.first().copied())
                 .await
-                .map(|name| {
-                    println!("project `{name}` added. restart `corvia runner` to report it")
-                })
+                .and_then(|name| restarted().map(|how| println!("project `{name}` added. {how}")))
         }
         ["runner", "project", "list"] => remote::load_config().map(|c| {
             for (name, path) in c.projects {
                 println!("{name}\t{}", path.display());
             }
         }),
-        ["runner", "project", "remove", name] => {
-            remote::remove_project(name).map(|()| println!("removed"))
-        }
+        ["runner", "project", "remove", name] => remote::remove_project(name)
+            .and_then(|()| restarted().map(|how| println!("removed. {how}"))),
         ["runner", "--scan"] => {
             print_scan().await;
             Ok(())
@@ -50,6 +57,16 @@ async fn main() {
     if let Err(e) = result {
         eprintln!("error: {e}");
         exit(1);
+    }
+}
+
+/// After a config change: the background runner restarts by itself; one in a terminal can't.
+fn restarted() -> Result<&'static str, String> {
+    if service::installed() {
+        service::restart()?;
+        Ok("the background runner restarted with it")
+    } else {
+        Ok("restart `corvia runner` to report it")
     }
 }
 

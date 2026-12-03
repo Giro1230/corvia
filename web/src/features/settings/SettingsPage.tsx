@@ -42,7 +42,7 @@ export function SettingsPage() {
             <X />
           </Button>
           <p>{t('pairRun')}</p>
-          <Command text={`corvia runner login ${location.origin} ${code}\ncorvia runner`} />
+          <Command text={`corvia runner login ${location.origin} ${code}\ncorvia runner install`} />
           <p className="text-xs text-muted-foreground">
             {t('pairInstall')} <code className="font-mono">cargo install --path crates/corvia</code>
           </p>
@@ -64,7 +64,7 @@ export function SettingsPage() {
             <code className="font-mono">corvia/…</code>
             {t('projectsAfter')}
           </p>
-          <Command text={`corvia runner project add ~/code/my-app\ncorvia runner`} />
+          <Command text={`corvia runner project add ~/code/my-app`} />
         </div>
       </details>
 
