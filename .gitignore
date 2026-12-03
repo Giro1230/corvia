@@ -8,3 +8,6 @@ reference/
 
 # office art: slice.py output (rebuilt from art/source)
 art/cells/
+
+# local editor / Claude Code settings
+.claude/
