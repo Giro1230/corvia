@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgres://corvia:${POSTGRES_PASSWORD:-corvia}@db/corvia
       CORVIA_COOKIE_SECURE: ${CORVIA_COOKIE_SECURE:-false} # true behind HTTPS
       CORVIA_GITHUB_TOKEN: ${CORVIA_GITHUB_TOKEN:-}
+      CORVIA_SETUP_TOKEN: ${CORVIA_SETUP_TOKEN:-} # empty: a random one, printed in the log
     ports:
       - "127.0.0.1:3000:3000" # reach it from outside through an HTTPS proxy (README)
     restart: unless-stopped
