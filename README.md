@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/office.png" width="760" alt="The Corvia office view: a rainy night office with eight desks and agents taking a break in the lounge">
+  <img src="docs/office.gif" width="760" alt="The Corvia office during one task: the orchestrator plans at the round table, then the researcher, coder and reviewer each walk to a desk and work while the side panel shows what they are doing">
 </p>
 
 ## Why Corvia

@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/office.png" width="760" alt="Corvia のオフィス画面：雨の夜のオフィス。8 つのデスクと、ラウンジで休むエージェントたち">
+  <img src="docs/office.gif" width="760" alt="タスクを処理する Corvia のオフィス：オーケストレーターが円卓で計画を立て、リサーチャー・コーダー・レビュアーが順にデスクへ行って作業し、横のパネルに作業内容が表示されます">
 </p>
 
 ## Corvia の特長

@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/office.png" width="760" alt="Corvia 오피스 화면: 비 오는 밤 사무실, 책상 여덟 개와 라운지에서 쉬는 팀원들">
+  <img src="docs/office.gif" width="760" alt="작업 하나를 처리하는 Corvia 오피스: 오케스트레이터가 원탁에서 계획을 세우고, 리서처·코더·리뷰어가 차례로 책상에 가서 일하며 옆 패널에 하는 일이 나옵니다">
 </p>
 
 ## 왜 Corvia인가
