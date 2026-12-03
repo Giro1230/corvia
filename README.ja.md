@@ -53,7 +53,7 @@ flowchart LR
 **1. サーバー**
 
 ```bash
-git clone <このリポジトリ> corvia && cd corvia
+git clone https://github.com/Giro1230/corvia.git && cd corvia
 cp .env.example .env          # まずデータベースのパスワードを変更
 docker compose up -d
 docker compose logs server | grep setup

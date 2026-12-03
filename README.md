@@ -53,7 +53,7 @@ The server only keeps plans, status and history. The CLIs always run **on each p
 **1. Server**
 
 ```bash
-git clone <this repository> corvia && cd corvia
+git clone https://github.com/Giro1230/corvia.git && cd corvia
 cp .env.example .env          # change the database password first
 docker compose up -d
 docker compose logs server | grep setup
