@@ -48,7 +48,8 @@ def main():
         paper = common.read_png(tmp / "cells/i01/paper.png")[2]
         solid = [(x, y) for y, r in enumerate(paper) for x, p in enumerate(r) if p[3]]
         xs = {x for x, _ in solid}
-        assert max(y for _, y in solid) == 19 and abs((min(xs) + max(xs)) / 2 - 9.5) <= 1, "centred on the baseline"
+        D = common.DENSITY
+        assert max(y for _, y in solid) == 20 * D - 1 and abs((min(xs) + max(xs)) / 2 - (10 * D - 0.5)) <= 1, "centred on the baseline"
         assert {paper[y][x][:3] for x, y in solid} == {cream}, "cream only: no neighbour, no pink"
 
         # c1-act is drawn at another size; its standing frame is scaled to the walk sheet's height
@@ -58,21 +59,21 @@ def main():
         slicer.main("c1-act", tmp / "c1-act.png")
         h = lambda f: sum(any(p[3] for p in r) for r in common.read_png(f)[2])
         walk, act = h(tmp / "cells/c1-walk/c1.walk.down.0.png"), h(tmp / "cells/c1-act/c1.type.back.0.png")
-        assert walk == 32 and act == 32, (walk, act)
+        assert walk == 32 * D and act == 32 * D, (walk, act)
 
-        # the room background shrinks to its 384 × 256 grid and keeps its own colours
+        # the room background shrinks to its grid (384 × 256 units, DENSITY px each) and keeps its own colours
         W, H = 1248, 832
         common.write_png(tmp / "b01.png", W, H, [[(122, 82, 54, 255) if x < W // 2 else (31, 42, 51, 255) for x in range(W)] for _ in range(H)])
         room.ATLAS = tmp / "atlas"
         room.main(tmp / "b01.png")
         bg = common.read_png(tmp / "atlas/room.png")
-        assert bg[:2] == (384, 256) and bg[2][10][10][:3] == (122, 82, 54) and bg[2][10][380][:3] == (31, 42, 51)
+        assert bg[:2] == (384 * D, 256 * D) and bg[2][10][10][:3] == (122, 82, 54) and bg[2][10][380 * D][:3] == (31, 42, 51)
 
         pack.main()
         import json
 
         spots = json.loads((tmp / "atlas/atlas.json").read_text())
-        assert spots["paper"][2:] == [20, 20] and spots["c1.walk.down.0"][2:] == [40, 40]
+        assert spots["paper"][2:] == [20 * D] * 2 and spots["c1.walk.down.0"][2:] == [40 * D] * 2
         assert len(spots) == 16 + 16 + 16
     print("ok")
 

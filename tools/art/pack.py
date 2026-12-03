@@ -4,14 +4,14 @@
 
 Reads art/cells/<sheet>/*.png and writes web/public/office/atlas.png plus atlas.json,
 which maps each name (e.g. "c1.walk.down.0", "desk") to [x, y, w, h].
-Cells are packed in shelves, tallest first, 512px wide.
+Cells are packed in shelves, tallest first, 1024px wide.
 """
 
 import json
 
 from common import ATLAS, CELLS, read_png, write_png
 
-WIDTH = 512
+WIDTH = 1024
 
 
 def main():

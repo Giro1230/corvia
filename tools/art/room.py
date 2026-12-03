@@ -1,6 +1,6 @@
 """Shrink the generated room background (art/prompts.md B01) to its pixel grid.
 
-    python3 tools/art/room.py art/source/b01.png      → web/public/office/room.png (384 × 256)
+    python3 tools/art/room.py art/source/b01.png      → web/public/office/room.png (768 × 512)
 
 Each art pixel takes the colour most of its source block agrees on: samples are grouped by
 colour (4 bits a channel) and the biggest group's average wins, so edges stay sharp and the
@@ -10,9 +10,9 @@ generator's lighting is kept (no palette snapping: the background is drawn as on
 import sys
 from collections import defaultdict
 
-from common import ATLAS, read_png, write_png
+from common import ATLAS, DENSITY, read_png, write_png
 
-W, H = 384, 256
+W, H = 384 * DENSITY, 256 * DENSITY  # the scene's 384 x 256 units
 SAMPLES = 3
 
 

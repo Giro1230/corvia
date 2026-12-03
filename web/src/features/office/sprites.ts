@@ -1,7 +1,11 @@
 // The office atlas (web/public/office, made by tools/art/pack.py) and recoloured copies of it.
 // Every cell is drawn by its bottom centre, the way the cells are cut (DESIGN.md 3).
+// Positions are scene units (layout.ts, 384 × 256); the pictures are DENSITY times finer than that.
 
 import { recolor, stringify, type Look } from '@/features/characters/look'
+
+/** Art px per scene unit (tools/art/common.py DENSITY). */
+export const DENSITY = 2
 
 export type Atlas = { img: HTMLImageElement; room: HTMLImageElement; at: Record<string, [number, number, number, number]> }
 type Src = HTMLImageElement | HTMLCanvasElement
@@ -28,17 +32,19 @@ export function atlas() {
   return loading
 }
 
-/** Draws cell `name` with its bottom centre at x, y; `flip` mirrors it (the side frames face left). */
+/** Draws cell `name` with its bottom centre at x, y (scene units); `flip` mirrors it (the side frames face left). */
 export function draw(c: CanvasRenderingContext2D, a: Atlas, name: string, x: number, y: number, flip = false, src: Src = a.img) {
   const r = a.at[name]
   if (!r) return
   const [sx, sy, w, h] = r
-  const left = Math.round(x - w / 2)
-  const top = Math.round(y - h)
-  if (!flip) return c.drawImage(src, sx, sy, w, h, left, top, w, h)
+  const [dw, dh] = [w / DENSITY, h / DENSITY]
+  // snapped to the art pixel grid, so pictures never land between pixels
+  const left = Math.round(x * DENSITY - w / 2) / DENSITY
+  const top = Math.round(y * DENSITY - h) / DENSITY
+  if (!flip) return c.drawImage(src, sx, sy, w, h, left, top, dw, dh)
   c.save()
   c.scale(-1, 1)
-  c.drawImage(src, sx, sy, w, h, -left - w, top, w, h)
+  c.drawImage(src, sx, sy, w, h, -left - dw, top, dw, dh)
   c.restore()
 }
 

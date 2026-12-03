@@ -1,7 +1,7 @@
 import { Dices } from 'lucide-react'
 import { Suspense, use, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { atlas, draw, lookSheet } from '@/features/office/sprites'
+import { atlas, DENSITY, draw, lookSheet } from '@/features/office/sprites'
 import { cn } from '@/lib/utils'
 import { BASES, CLOTH, HAIR, parse, random, SKINS, stringify, type Look } from './look'
 
@@ -125,6 +125,8 @@ function Sprite({ look, act, zoom, still }: { look: Look; act: number; zoom: num
   useEffect(() => {
     const c = ref.current!
     const g = c.getContext('2d')!
+    g.setTransform(DENSITY, 0, 0, DENSITY, 0, 0) // drawn in scene units, 40 a side
+    g.imageSmoothingEnabled = false
     const sheet = lookSheet(a, look)
     const [name, fps, n] = ACTS[act]
     const stop = still || matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -142,5 +144,5 @@ function Sprite({ look, act, zoom, still }: { look: Look; act: number; zoom: num
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [a, look.base, look.skin, look.hair, look.cloth, act, still]) // oxlint-disable-line react-hooks/exhaustive-deps -- `look` is a new object each render
-  return <canvas ref={ref} width={40} height={40} className="[image-rendering:pixelated]" style={{ width: 40 * zoom, height: 40 * zoom }} aria-hidden />
+  return <canvas ref={ref} width={40 * DENSITY} height={40 * DENSITY} className="[image-rendering:pixelated]" style={{ width: 40 * zoom, height: 40 * zoom }} aria-hidden />
 }

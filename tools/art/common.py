@@ -39,6 +39,11 @@ def rgb(h):
 
 # ---- sheets (DESIGN.md 5) ----
 
+# art px per scene unit: the scene is laid out in 384 x 256 units (web layout.ts), and every
+# picture is drawn DENSITY times finer than that, so shrinking a generated image keeps its detail
+DENSITY = 2
+
+
 
 def _char_walk(c):
     names = [f"{c}.walk.{d}.{i}" for d in ("down", "up", "side") for i in range(4)]
@@ -56,21 +61,21 @@ def _char_act(c):
 
 # name: (columns, rows, output cell px, cell names in reading order, palette, how to scale)
 # how to scale: None = the drawings of all cells together fit the cell;
-#   an int = they fit that many px (characters: 32px tall figures in 40px cells, room for raised arms);
+#   an int = they fit that many px (characters: 32-unit tall figures in 40-unit cells, room for raised arms);
 #   (sheet, its cell, my cell) = my cell's figure is as tall as that sheet's cell, and anchors there;
 SHEETS = {
-    "i01": (4, 4, 20, [
+    "i01": (4, 4, 20 * DENSITY, [
         "paper", "bubble", "think", "read",
         "edit", "run", "pass", "reject",
         "waiting", "error", "coffee", "zzz",
         "star", "heart", "check", "blank",
-    ], "scene", 19),  # one scale for all icons; 20px is the size the generator draws them at
+    ], "scene", 19 * DENSITY),  # one scale for all icons; 20 units is the size the generator draws them at
 }
 for _c in ("c1", "c2", "c3", "c4"):
-    SHEETS[f"{_c}-walk"] = (4, 4, 40, _char_walk(_c), "character", 32)
+    SHEETS[f"{_c}-walk"] = (4, 4, 40 * DENSITY, _char_walk(_c), "character", 32 * DENSITY)
     # the generator draws each sheet at a slightly different size, so act frames are
     # scaled to make the standing figure (shake) as tall as the walk sheet's standing one
-    SHEETS[f"{_c}-act"] = (4, 4, 40, _char_act(_c), "character", (f"{_c}-walk", f"{_c}.stand.front.0", f"{_c}.shake.front.0"))
+    SHEETS[f"{_c}-act"] = (4, 4, 40 * DENSITY, _char_act(_c), "character", (f"{_c}-walk", f"{_c}.stand.front.0", f"{_c}.shake.front.0"))
 
 
 # characters use only what they wear: outline, trousers (night 1-3), paper, skin and the grey ramp,

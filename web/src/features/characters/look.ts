@@ -75,7 +75,7 @@ export function recolor(d: Uint8ClampedArray, w: number, x: number, y: number, s
   for (let j = 0; j < size && top === size; j++) for (let i = 0; i < size; i++) if (col(i, j) >= 0) top = j
   // hair: dark grey joined to the top of the head (shoes and headphones are dark grey too)
   const stack: number[] = []
-  for (let j = top; j < Math.min(size, top + 8); j++)
+  for (let j = top; j < Math.min(size, top + size / 5); j++) // the top fifth of the cell
     for (let i = 0; i < size; i++)
       if (DARK.has(col(i, j))) {
         part[j * size + i] = 1

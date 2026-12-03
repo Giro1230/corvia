@@ -5,7 +5,7 @@ import type { Agent } from '@/lib/types'
 import type { Working } from './api'
 import { errands, type Errand, type Step } from './handoffs'
 import { DESKS, H, HEAD, LOUNGE, open, route, TABLE, W, type Pose, type Spot } from './layout'
-import { atlas, draw, lookSheet, type Atlas } from './sprites'
+import { atlas, DENSITY, draw, lookSheet, type Atlas } from './sprites'
 
 const SPEED = 40 // art px per second
 const LAMP = '#f2c66d'
@@ -75,7 +75,7 @@ export default function Scene({
   useLayoutEffect(() => {
     now.current = { agents, others, head, busy, steps, onOpen }
   })
-  const scale = useRef({ s: 1, css: 1 }) // canvas px and CSS px per art px
+  const scale = useRef({ s: 1, css: 1 }) // canvas px and CSS px per scene unit
   const hover = useRef<string>(undefined)
   const walkers = useRef(new Map<string, Walker>())
 
@@ -89,17 +89,18 @@ export default function Scene({
     let raf = 0
 
     const fit = () => {
-      // whole-number scaling (DESIGN.md 3); below 2x, fill the width instead of staying tiny
+      // whole device pixels per art pixel (DESIGN.md 3); too narrow even for 1, fill the width instead
       const dpr = devicePixelRatio || 1
       const avail = c.parentElement!.clientWidth
-      const s = Math.max(1, Math.floor((avail * dpr) / W))
-      // below 2x the CSS width follows the container, so a scrollbar coming and going can't loop this
-      c.style.width = s >= 2 ? `${(W * s) / dpr}px` : '100%'
-      if (c.width !== W * s) {
-        c.width = W * s // (setting it clears the canvas, so only when it changes)
-        c.height = H * s
+      const art = Math.max(1, Math.floor((avail * dpr) / (W * DENSITY)))
+      const fits = W * DENSITY * art <= avail * dpr
+      // when it doesn't fit the CSS width follows the container, so a scrollbar coming and going can't loop this
+      c.style.width = fits ? `${(W * DENSITY * art) / dpr}px` : '100%'
+      if (c.width !== W * DENSITY * art) {
+        c.width = W * DENSITY * art // (setting it clears the canvas, so only when it changes)
+        c.height = H * DENSITY * art
       }
-      scale.current.s = s
+      scale.current.s = art * DENSITY // canvas px per scene unit
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -260,7 +261,7 @@ function paint(
 ) {
   g.setTransform(s, 0, 0, s, 0, 0)
   g.imageSmoothingEnabled = false
-  g.drawImage(a.room, 0, 0)
+  g.drawImage(a.room, 0, 0, W, H)
 
   // working desks: the screen lights up in the CLI's colour, the lamp shade glows
   const lights: { x: number; y: number; r: number; color: string }[] = []
