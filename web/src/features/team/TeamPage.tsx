@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useWorkspace } from '@/app/workspace'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { Button } from '@/components/ui/button'
+import { useWidth } from '@/components/Resizer'
 import { cn } from '@/lib/utils'
 import { AgentEditor } from './AgentEditor'
 import { useAgent, useAgents } from './api'
@@ -11,15 +12,17 @@ import { t } from './texts'
 
 /** The chosen office's team on the left, the agent being edited on the right. */
 export function TeamPage() {
+  const list = useWidth({ key: 'team', initial: 352, min: 260, max: 640, show: 'lg' })
   const { name } = useParams()
   const { office } = useWorkspace()
   const { data: agents } = useAgents()
 
   return (
-    <div className="lg:grid lg:grid-cols-[22rem_minmax(0,1fr)]">
+    <div className="lg:relative lg:grid lg:grid-cols-[var(--w)_minmax(0,1fr)]" style={list.style}>
+      {list.handle}
       <aside
         className={cn(
-          'grid content-start gap-4 p-4 lg:sticky lg:top-0 lg:h-svh lg:overflow-y-auto lg:border-r',
+          'grid grid-cols-[minmax(0,1fr)] content-start gap-4 p-4 lg:sticky lg:top-0 lg:h-svh lg:overflow-y-auto lg:border-r',
           name && 'hidden lg:grid',
         )}
       >

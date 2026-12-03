@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { useWorkspace } from '@/app/workspace'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { Callout } from '@/components/Callout'
+import { useWidth } from '@/components/Resizer'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn, firstLine } from '@/lib/utils'
 import { useActivity, type Working } from './api'
@@ -12,6 +13,7 @@ const Scene = lazy(() => import('./Scene'))
 
 /** The team at work as pixel people in a night office. The side panel says it in words and is the keyboard way in. */
 export function OfficePage() {
+  const side = useWidth({ key: 'office', initial: 320, min: 240, max: 560, edge: 'left', gap: 24, show: 'xl' })
   const { office, offices, chooseOffice } = useWorkspace()
   const { data: a } = useActivity(office?.id)
   const navigate = useNavigate()
@@ -28,14 +30,15 @@ export function OfficePage() {
   }
 
   return (
-    <div className="grid items-start gap-6 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid items-start gap-6 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_var(--w)]" style={side.style}>
       <div role="img" aria-label={summary} className="w-full overflow-hidden rounded-xl">
         <Suspense fallback={null}>
           <Scene agents={a.agents} busy={busy} steps={a.steps} onOpen={open} />
         </Suspense>
       </div>
 
-      <aside className="grid content-start gap-4">
+      <aside className="relative grid content-start gap-4 xl:self-stretch">
+        {side.handle}
         {(offices?.length ?? 0) > 1 ? (
           <Select value={office.id} onValueChange={chooseOffice}>
             <SelectTrigger aria-label={t('office')} className="h-auto w-full py-2 text-base font-semibold">

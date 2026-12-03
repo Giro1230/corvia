@@ -63,7 +63,7 @@ export function Composer() {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
         }}
       />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {(offices?.length ?? 0) > 1 && (
           <Select value={office?.id} onValueChange={chooseOffice}>
             <SelectTrigger size="sm" aria-label={t('assignOffice')} className="min-w-0 shrink">

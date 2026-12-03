@@ -7,6 +7,7 @@ import { Callout } from '@/components/Callout'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useRunners } from '@/features/settings/api'
 import { useAgents } from '@/features/team/api'
+import { useWidth } from '@/components/Resizer'
 import { cn } from '@/lib/utils'
 import { useTasks } from './api'
 import { Composer } from './Composer'
@@ -17,14 +18,16 @@ const TaskDetail = lazy(() => import('./TaskDetail'))
 
 /** Tasks: compose + list on the left, the open task on the right. On narrow screens, one at a time. */
 export function TasksPage() {
+  const list = useWidth({ key: 'tasks', initial: 352, min: 260, max: 640, show: 'lg' })
   const { taskId } = useParams()
   const { data: tasks } = useTasks()
 
   return (
-    <div className="lg:grid lg:grid-cols-[22rem_minmax(0,1fr)]">
+    <div className="lg:relative lg:grid lg:grid-cols-[var(--w)_minmax(0,1fr)]" style={list.style}>
+      {list.handle}
       <aside
         className={cn(
-          'grid content-start gap-5 p-4 lg:sticky lg:top-0 lg:h-svh lg:overflow-y-auto lg:border-r',
+          'grid grid-cols-[minmax(0,1fr)] content-start gap-5 p-4 lg:sticky lg:top-0 lg:h-svh lg:overflow-y-auto lg:border-r',
           taskId && 'hidden lg:grid',
         )}
       >
