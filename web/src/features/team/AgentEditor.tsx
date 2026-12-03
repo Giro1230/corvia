@@ -19,6 +19,7 @@ import type { Agent } from '@/lib/types'
 import { CharacterPicker } from '@/features/characters/CharacterPicker'
 import { AgentHistory } from './AgentHistory'
 import { useAgentsPath } from './api'
+import { t } from './texts'
 
 const CLIS = ['claude', 'codex', 'agy']
 const BLANK: Agent = {
@@ -52,7 +53,7 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
   }
   // workspace skills first: they go to every runner
   const skills = library && [
-    ...library.workspace.map((s) => ({ name: s.name, description: s.description, tag: '워크스페이스' })),
+    ...library.workspace.map((s) => ({ name: s.name, description: s.description, tag: t('workspace') })),
     ...library.installed
       .filter((i) => !library.workspace.some((w) => w.name === i.name))
       .map((s) => ({ name: s.name, description: s.description, tag: `${s.cli} · ${s.runners.join(', ')}` })),
@@ -82,22 +83,22 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
   return (
     <form onSubmit={save} className="mx-auto grid max-w-3xl gap-6 px-4 py-6 lg:px-8">
       <Link to="/team" className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground lg:hidden">
-        <ArrowLeft className="size-4" /> 팀원 목록
+        <ArrowLeft className="size-4" /> {t('backToList')}
       </Link>
       <header className="flex items-center gap-3">
         <AgentAvatar name={a.name || '?'} cli={a.cli} className="size-10 text-base" />
         <div className="grid">
-          <h1 className="text-lg font-semibold">{isNew ? '새 에이전트' : a.name}</h1>
-          {!isNew && <span className="text-xs text-muted-foreground">버전 {a.version}</span>}
+          <h1 className="text-lg font-semibold">{isNew ? t('newAgent') : a.name}</h1>
+          {!isNew && <span className="text-xs text-muted-foreground">{t('versionN', { n: a.version })}</span>}
         </div>
       </header>
 
       {isNew && (
-        <Field id="name" label="이름" hint="영문 소문자 · 숫자 · - · _ (나중에 바꿀 수 없음)">
+        <Field id="name" label={t('name')} hint={t('nameHint')}>
           <Input id="name" required pattern="[a-z0-9_\-]{1,32}" value={a.name} onChange={(e) => set({ name: e.target.value })} autoFocus />
         </Field>
       )}
-      <Field id="description" label="설명" hint="팀장이 일을 나눌 때 보는 한 줄">
+      <Field id="description" label={t('description')} hint={t('descriptionHint')}>
         <Input id="description" maxLength={200} value={a.description} onChange={(e) => set({ description: e.target.value })} />
       </Field>
 
@@ -111,16 +112,16 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
               {CLIS.map((c) => (
                 <SelectItem key={c} value={c}>
                   {c}
-                  {runners && !runnerClis.has(c) && <span className="text-muted-foreground"> (러너에 없음)</span>}
+                  {runners && !runnerClis.has(c) && <span className="text-muted-foreground"> ({t('notOnRunner')})</span>}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field id="model" label="모델" hint="비우면 CLI 기본값">
-          <Input id="model" placeholder="예: opus, gpt-6" value={a.model ?? ''} onChange={(e) => set({ model: e.target.value || null })} />
+        <Field id="model" label={t('model')} hint={t('modelHint')}>
+          <Input id="model" placeholder={t('modelPlaceholder')} value={a.model ?? ''} onChange={(e) => set({ model: e.target.value || null })} />
         </Field>
-        <Field id="timeout" label="타임아웃(초)" hint="10~3600">
+        <Field id="timeout" label={t('timeoutSecs')} hint="10~3600">
           <Input
             id="timeout"
             type="number"
@@ -132,13 +133,13 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
           />
         </Field>
       </div>
-      {cliMissing && <Callout tone="warn">연결했던 어떤 러너에도 {a.cli}가 없습니다. 이 에이전트는 작업에서 빠집니다.</Callout>}
+      {cliMissing && <Callout tone="warn">{t('cliMissing', { cli: a.cli })}</Callout>}
 
       <div className="flex items-start justify-between gap-4 rounded-xl border bg-card p-4">
         <div className="grid gap-1">
-          <Label htmlFor="review">검토 역할</Label>
+          <Label htmlFor="review">{t('reviewer')}</Label>
           <p className="text-xs text-muted-foreground">
-            결과가 LGTM이 아니면 바로 앞 단계 팀원에게 고치게 하고 다시 검토합니다 (최대 2회).
+            {t('reviewerHint')}
           </p>
         </div>
         <Switch id="review" checked={a.review} onCheckedChange={(review) => set({ review })} />
@@ -146,13 +147,13 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
 
       <fieldset className="grid gap-3">
         <legend className="mb-3 flex w-full items-baseline gap-2">
-          <span className="font-medium">스킬</span>
-          <span className="text-xs text-muted-foreground">스킬 문서를 프롬프트에 붙입니다</span>
+          <span className="font-medium">{t('skills')}</span>
+          <span className="text-xs text-muted-foreground">{t('skillsHint')}</span>
           <Link to="/skills" className="ml-auto text-xs text-muted-foreground hover:text-foreground">
-            스킬 관리
+            {t('manageSkills')}
           </Link>
         </legend>
-        {skills?.length === 0 && <p className="text-muted-foreground">스킬이 없습니다. 스킬 화면에서 만들거나 가져오세요.</p>}
+        {skills?.length === 0 && <p className="text-muted-foreground">{t('noSkills')}</p>}
         <div className="grid max-h-80 gap-1 overflow-y-auto rounded-xl border bg-card p-1.5 sm:grid-cols-2">
           {skills?.map((s) => (
             <label
@@ -170,9 +171,9 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
         </div>
         {missingSkills.length > 0 && (
           <Callout tone="warn" className="flex flex-wrap items-center gap-2">
-            어디에도 없는 스킬: {missingSkills.join(', ')}. 이대로 실행하면 실패합니다.
+            {t('missingSkills', { list: missingSkills.join(', ') })}
             <Button type="button" size="xs" variant="outline" onClick={() => set({ skills: a.skills.filter((s) => known.has(s)) })}>
-              빼기
+              {t('removeMissing')}
             </Button>
           </Callout>
         )}
@@ -180,12 +181,12 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
 
       <section aria-labelledby="character-h" className="grid gap-3">
         <h2 id="character-h" className="flex items-baseline gap-2 font-medium">
-          캐릭터 <span className="text-xs font-normal text-muted-foreground">오피스에서 이 모습으로 돌아다닙니다</span>
+          {t('character')} <span className="text-xs font-normal text-muted-foreground">{t('characterHint')}</span>
         </h2>
         <CharacterPicker name={a.name} value={a.character} onChange={(character) => set({ character })} />
       </section>
 
-      <Field id="persona" label="페르소나" hint="이 에이전트의 역할 · 말투 · 규칙">
+      <Field id="persona" label={t('persona')} hint={t('personaHint')}>
         <Textarea id="persona" required rows={12} value={a.persona} onChange={(e) => set({ persona: e.target.value })} className="min-h-48 leading-relaxed" />
       </Field>
 
@@ -202,23 +203,23 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
 
       <div className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
         <Button type="submit" disabled={send.isPending}>
-          {isNew ? '만들기' : '저장'}
+          {isNew ? t('create') : t('save')}
         </Button>
         {saved && (
           <span role="status" className="text-xs text-mint">
-            저장됨 · 다음 작업부터 적용
+            {t('saved')}
           </span>
         )}
         {!isNew && a.name !== 'orchestrator' && (
           <Confirm
-            title={`${a.name}을(를) 삭제할까요?`}
-            description="지난 작업 기록은 남습니다."
-            action="삭제"
+            title={t('deleteTitle', { name: a.name })}
+            description={t('agentDeleteDesc')}
+            action={t('delete')}
             danger
             onConfirm={remove}
           >
             <Button type="button" variant="ghost" className="ml-auto text-alarm hover:text-alarm">
-              <Trash2 /> 삭제
+              <Trash2 /> {t('delete')}
             </Button>
           </Confirm>
         )}

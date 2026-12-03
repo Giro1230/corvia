@@ -1,4 +1,4 @@
-import { STATUS } from '@/features/tasks/status'
+import { statusLabel } from '@/features/tasks/status'
 import type { Status } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -44,7 +44,7 @@ export function Pill({ tone, children, className }: { tone: Tone; children: Reac
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {
   return (
     <Pill tone={TONE[status]} className={className}>
-      {STATUS[status]}
+      {statusLabel(status)}
     </Pill>
   )
 }

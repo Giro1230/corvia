@@ -3,7 +3,7 @@ import { useApi } from '@/lib/query'
 import type { Agent } from '@/lib/types'
 import type { Step } from './handoffs'
 
-export type Working = { agent: string; task_id: string; task: string; activity: string }
+export type Working = { agent: string; task_id: string; task: string; activity: string; planning?: boolean }
 export type Activity = { agents: Agent[]; working: Working[]; queued: number; steps: Step[] }
 
 /** Who in the office is working on what, right now. */

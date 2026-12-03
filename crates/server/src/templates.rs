@@ -6,16 +6,12 @@ use uuid::Uuid;
 
 pub struct Preset {
     pub key: &'static str,
-    pub name: &'static str,
-    pub description: &'static str,
     agents: &'static [(&'static str, &'static str)],
 }
 
 pub const PRESETS: [Preset; 3] = [
     Preset {
         key: "dev",
-        name: "개발 오피스",
-        description: "코드 수정 · 리뷰",
         agents: &[
             (
                 "orchestrator",
@@ -28,8 +24,6 @@ pub const PRESETS: [Preset; 3] = [
     },
     Preset {
         key: "docs",
-        name: "문서 오피스",
-        description: "회의록 · 보고서 작성",
         agents: &[
             (
                 "orchestrator",
@@ -45,8 +39,6 @@ pub const PRESETS: [Preset; 3] = [
     },
     Preset {
         key: "research",
-        name: "리서치 오피스",
-        description: "자료 비교 · 근거 정리",
         agents: &[
             (
                 "orchestrator",
@@ -69,6 +61,35 @@ pub const PRESETS: [Preset; 3] = [
 ];
 
 impl Preset {
+    /// Shown in the request's language, and saved as the office name when seeding.
+    pub fn name(&self) -> String {
+        match self.key {
+            "dev" => tr!("개발 오피스", "Dev office", "開発オフィス"),
+            "docs" => tr!("문서 오피스", "Docs office", "ドキュメントオフィス"),
+            _ => tr!("리서치 오피스", "Research office", "リサーチオフィス"),
+        }
+    }
+
+    pub fn description(&self) -> String {
+        match self.key {
+            "dev" => tr!(
+                "코드 수정 · 리뷰",
+                "Code changes · review",
+                "コード修正・レビュー"
+            ),
+            "docs" => tr!(
+                "회의록 · 보고서 작성",
+                "Meeting notes · reports",
+                "議事録・レポート作成"
+            ),
+            _ => tr!(
+                "자료 비교 · 근거 정리",
+                "Compare sources · organize evidence",
+                "資料比較・根拠の整理"
+            ),
+        }
+    }
+
     pub fn agents(&self) -> Vec<Agent> {
         self.agents
             .iter()
@@ -172,7 +193,7 @@ pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
             .await?;
     let dev = &PRESETS[0];
     for ws in pending {
-        create_office(&mut tx, ws, dev.name, Some(dev.key), &dev.agents()).await?;
+        create_office(&mut tx, ws, &dev.name(), Some(dev.key), &dev.agents()).await?;
         sqlx::query("UPDATE workspaces SET agents_seeded = true WHERE id = $1")
             .bind(ws)
             .execute(&mut *tx)

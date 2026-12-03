@@ -12,6 +12,7 @@ import { Command } from './Command'
 import { Members } from './Members'
 import { Audit } from './Audit'
 import { Danger } from './Danger'
+import { t } from './texts'
 
 /** Runners: the PCs that run claude · codex · agy for this workspace. */
 export function SettingsPage() {
@@ -24,30 +25,30 @@ export function SettingsPage() {
     <div className="mx-auto grid max-w-3xl gap-6 px-4 py-6 lg:px-8">
       <header className="flex flex-wrap items-start gap-3">
         <div className="grid flex-1 gap-1">
-          <h1 className="text-lg font-semibold">러너</h1>
+          <h1 className="text-lg font-semibold">{t('runners')}</h1>
           <p className="max-w-prose leading-relaxed text-muted-foreground">
-            러너는 내 PC에서 claude · codex · agy를 실행하는 프로그램입니다. 내 로그인 그대로 쓰고, 코드는 PC 밖으로 나가지 않습니다.
+            {t('runnersIntro')}
           </p>
         </div>
         <Button onClick={() => pair.mutate({ method: 'POST', path: `${base}/runners/pairing` })} disabled={pair.isPending}>
-          <Plus /> 러너 연결
+          <Plus /> {t('connect')}
         </Button>
       </header>
 
       {code && (
-        <section aria-label="러너 연결 방법" className="relative grid gap-3 rounded-xl border border-mint/40 bg-mint/5 p-4">
-          <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="닫기" onClick={() => pair.reset()}>
+        <section aria-label={t('pairHow')} className="relative grid gap-3 rounded-xl border border-mint/40 bg-mint/5 p-4">
+          <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label={t('close')} onClick={() => pair.reset()}>
             <X />
           </Button>
-          <p>러너를 연결할 PC의 터미널에서 실행하세요. 코드는 10분 동안 한 번만 쓸 수 있습니다.</p>
+          <p>{t('pairRun')}</p>
           <Command text={`corvia runner login ${location.origin} ${code}\ncorvia runner`} />
           <p className="text-xs text-muted-foreground">
-            corvia가 없다면 Corvia 소스 폴더에서 먼저 설치: <code className="font-mono">cargo install --path crates/corvia</code>
+            {t('pairInstall')} <code className="font-mono">cargo install --path crates/corvia</code>
           </p>
         </section>
       )}
 
-      {runners?.length === 0 && !code && <Callout>아직 연결된 러너가 없습니다. 오른쪽 위 버튼으로 연결하세요.</Callout>}
+      {runners?.length === 0 && !code && <Callout>{t('noRunners')}</Callout>}
       <ul className="grid gap-3">
         {runners?.map((r) => (
           <RunnerCard key={r.id} runner={r} />
@@ -55,11 +56,12 @@ export function SettingsPage() {
       </ul>
 
       <details className="rounded-xl border bg-card">
-        <summary className="cursor-pointer px-4 py-3 font-medium select-none">에이전트가 코드를 고칠 프로젝트 등록하기</summary>
+        <summary className="cursor-pointer px-4 py-3 font-medium select-none">{t('projectsSummary')}</summary>
         <div className="grid gap-3 border-t px-4 py-3">
           <p className="leading-relaxed text-muted-foreground">
-            러너 PC에서 git 저장소를 등록하고 러너를 다시 켭니다. 등록한 폴더만 수정할 수 있고, 작업마다 별도 브랜치(
-            <code className="font-mono">corvia/…</code>)에서 고친 뒤 확인을 받아 반영합니다.
+            {t('projectsBefore')}
+            <code className="font-mono">corvia/…</code>
+            {t('projectsAfter')}
           </p>
           <Command text={`corvia runner project add ~/code/my-app\ncorvia runner`} />
         </div>
@@ -83,17 +85,17 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
         <span aria-hidden className={cn('size-2.5 rounded-full', r.online ? 'bg-mint shadow-[0_0_8px] shadow-mint/60' : 'bg-line')} />
         <strong className="font-semibold">{r.name}</strong>
         <span className="text-xs text-muted-foreground">
-          {r.online ? '연결됨' : `끊김 · 마지막 ${r.last_seen ? ago(r.last_seen) : '없음'}`}
+          {r.online ? t('connected') : t('offline', { when: r.last_seen ? ago(r.last_seen) : t('none') })}
           {r.info.version && ` · v${r.info.version}`}
         </span>
         <Confirm
-          title={`러너 ${r.name}을(를) 제거할까요?`}
-          description="그 PC는 다시 로그인해야 작업을 받습니다."
-          action="제거"
+          title={t('removeRunnerTitle', { name: r.name })}
+          description={t('removeRunnerDesc')}
+          action={t('remove')}
           danger
           onConfirm={() => remove.mutate({ method: 'DELETE', path: `${base}/runners/${r.id}` })}
         >
-          <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground hover:text-alarm" aria-label={`${r.name} 제거`}>
+          <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground hover:text-alarm" aria-label={t('removeRunnerAria', { name: r.name })}>
             <Trash2 />
           </Button>
         </Confirm>
@@ -110,9 +112,9 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
             </span>
           ))}
         </dd>
-        <dt className="text-muted-foreground">프로젝트</dt>
+        <dt className="text-muted-foreground">{t('projects')}</dt>
         <dd className="grid gap-1">
-          {projects.length === 0 && <span className="text-muted-foreground">없음</span>}
+          {projects.length === 0 && <span className="text-muted-foreground">{t('none')}</span>}
           {projects.map((p) => (
             <span key={p.name} className="min-w-0">
               <span className="font-medium">{p.name}</span>{' '}
@@ -122,8 +124,8 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
             </span>
           ))}
         </dd>
-        <dt className="text-muted-foreground">설치된 스킬</dt>
-        <dd>{r.info.skills?.length ?? 0}개</dd>
+        <dt className="text-muted-foreground">{t('skillsInstalled')}</dt>
+        <dd>{t('skillCount', { n: r.info.skills?.length ?? 0 })}</dd>
       </dl>
     </li>
   )

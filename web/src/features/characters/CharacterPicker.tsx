@@ -4,17 +4,14 @@ import { Button } from '@/components/ui/button'
 import { atlas, DENSITY, draw, lookSheet } from '@/features/office/sprites'
 import { cn } from '@/lib/utils'
 import { BASES, CLOTH, HAIR, parse, random, SKINS, stringify, type Look } from './look'
-
-const BASE_NAMES: Record<Look['base'], string> = { c1: '짧은 머리 · 스웨터', c2: '긴 머리 · 카디건', c3: '후드 · 헤드폰', c4: '곱슬 · 셔츠' }
-const HAIR_NAMES: Record<Look['hair'], string> = { black: '검정', brown: '갈색', chestnut: '밤색', blonde: '금발', gray: '회색', red: '빨강', blue: '파랑', pink: '분홍' }
-const CLOTH_NAMES: Record<Look['cloth'], string> = { navy: '남색', teal: '청록', forest: '짙은 초록', olive: '올리브', maroon: '자주', plum: '보라', sky: '하늘', sand: '모래', charcoal: '숯색', cream: '크림' }
+import { t } from './texts'
 
 // what the preview can show: frame name (after the base) and frames per second
 const ACTS = [
-  ['walk.down', 8, 4, '걷기'],
-  ['stand.front', 1.5, 2, '서 있기'],
-  ['type.back', 6, 4, '일하기'],
-  ['cheer.front', 3, 2, '환호'],
+  ['walk.down', 8, 4, 'act.walk'],
+  ['stand.front', 1.5, 2, 'act.stand'],
+  ['type.back', 6, 4, 'act.work'],
+  ['cheer.front', 3, 2, 'act.cheer'],
 ] as const
 
 /** Chooses an agent's look. `value` is the stored string (null = derived from `name`). */
@@ -32,7 +29,7 @@ export function CharacterPicker({ name, value, onChange }: { name: string; value
               <Sprite look={look} act={act} zoom={4} />
             </Suspense>
           </div>
-          <div className="flex flex-wrap justify-center gap-1" role="group" aria-label="미리보기 동작">
+          <div className="flex flex-wrap justify-center gap-1" role="group" aria-label={t('previewActs')}>
             {ACTS.map(([, , , label], i) => (
               <button
                 key={label}
@@ -41,17 +38,17 @@ export function CharacterPicker({ name, value, onChange }: { name: string; value
                 onClick={() => setAct(i)}
                 className={cn('h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-shelf hover:text-foreground', act === i && 'bg-shelf text-foreground')}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => onChange(stringify(random()))}>
-            <Dices /> 무작위
+            <Dices /> {t('random')}
           </Button>
         </div>
 
         <div className="grid content-start gap-4">
-          <Group label="기본형">
+          <Group label={t('base')}>
             <div className="grid grid-cols-4 gap-2">
               {BASES.map((b) => (
                 <button
@@ -59,8 +56,8 @@ export function CharacterPicker({ name, value, onChange }: { name: string; value
                   type="button"
                   role="radio"
                   aria-checked={look.base === b}
-                  aria-label={BASE_NAMES[b]}
-                  title={BASE_NAMES[b]}
+                  aria-label={t(`base.${b}`)}
+                  title={t(`base.${b}`)}
                   onClick={() => set({ base: b })}
                   className={cn('grid aspect-square place-items-center rounded-lg border bg-[#1a2229] hover:border-mint/40', look.base === b && 'border-mint/70 bg-mint/10 ring-1 ring-mint/40')}
                 >
@@ -71,19 +68,19 @@ export function CharacterPicker({ name, value, onChange }: { name: string; value
               ))}
             </div>
           </Group>
-          <Group label="피부">
+          <Group label={t('skin')}>
             {SKINS.map((s, i) => (
-              <Swatch key={s[0]} color={s[0]} label={`피부 ${i + 1}`} on={look.skin === i} pick={() => set({ skin: i })} />
+              <Swatch key={s[0]} color={s[0]} label={t('skinN', { n: i + 1 })} on={look.skin === i} pick={() => set({ skin: i })} />
             ))}
           </Group>
-          <Group label="머리색">
+          <Group label={t('hair')}>
             {(Object.keys(HAIR) as Look['hair'][]).map((h) => (
-              <Swatch key={h} color={HAIR[h]} label={HAIR_NAMES[h]} on={look.hair === h} pick={() => set({ hair: h })} />
+              <Swatch key={h} color={HAIR[h]} label={t(`hair.${h}`)} on={look.hair === h} pick={() => set({ hair: h })} />
             ))}
           </Group>
-          <Group label="옷색">
+          <Group label={t('cloth')}>
             {(Object.keys(CLOTH) as Look['cloth'][]).map((c) => (
-              <Swatch key={c} color={CLOTH[c]} label={CLOTH_NAMES[c]} on={look.cloth === c} pick={() => set({ cloth: c })} />
+              <Swatch key={c} color={CLOTH[c]} label={t(`cloth.${c}`)} on={look.cloth === c} pick={() => set({ cloth: c })} />
             ))}
           </Group>
         </div>

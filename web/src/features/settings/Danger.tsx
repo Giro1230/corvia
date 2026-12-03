@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api, errorText } from '@/lib/api'
 import { invalidate } from '@/lib/query'
+import { t } from './texts'
 
 /** Deleting the workspace (owners) or your own account. Each asks for something typed first. */
 export function Danger() {
@@ -30,14 +31,14 @@ export function Danger() {
   return (
     <section aria-labelledby="danger-h" className="grid gap-3">
       <h2 id="danger-h" className="text-lg font-semibold">
-        지우기
+        {t('deleteHeading')}
       </h2>
       <div className="divide-y rounded-xl border border-alarm/40 bg-card">
         {ws.role === 'owner' && (
           <Row
-            title="워크스페이스 지우기"
-            text={`${ws.name}의 팀 · 작업 · 실행 기록 · 스킬 · 러너 · 기록이 모두 지워지고 멤버 모두 접근을 잃습니다. 되돌릴 수 없습니다.`}
-            label="워크스페이스 이름"
+            title={t('deleteWs')}
+            text={t('deleteWsText', { ws: ws.name })}
+            label={t('wsName')}
             name="name"
             hint={ws.name}
             send={(f) => api('DELETE', base, f)}
@@ -45,9 +46,9 @@ export function Danger() {
           />
         )}
         <Row
-          title="계정 지우기"
-          text={`${me.email} 계정과 혼자 있는 워크스페이스가 지워집니다. 다른 워크스페이스에 남긴 작업은 이름 없이 남고, 내가 연결한 러너는 끊깁니다. 다른 멤버가 있는 워크스페이스의 마지막 소유자라면 먼저 다른 사람을 소유자로 정하세요.`}
-          label="비밀번호"
+          title={t('deleteAccount')}
+          text={t('deleteAccountText', { email: me.email })}
+          label={t('password')}
           name="password"
           type="password"
           send={(f) => api('DELETE', '/me', f)}
@@ -110,7 +111,7 @@ function Row({
             <div className="grid gap-1.5">
               <Label htmlFor={`danger-${name}`}>
                 {label}
-                {hint && <span className="font-normal text-muted-foreground"> ({hint}을(를) 그대로 입력)</span>}
+                {hint && <span className="font-normal text-muted-foreground">{t('typeExactly', { hint })}</span>}
               </Label>
               <Input id={`danger-${name}`} name={name} type={type} required autoFocus autoComplete={type === 'password' ? 'current-password' : 'off'} />
             </div>
@@ -120,7 +121,7 @@ function Row({
               </p>
             )}
             <AlertDialogFooter>
-              <AlertDialogCancel type="button">취소</AlertDialogCancel>
+              <AlertDialogCancel type="button">{t('cancel')}</AlertDialogCancel>
               <Button type="submit" variant="destructive" disabled={m.isPending}>
                 {title}
               </Button>

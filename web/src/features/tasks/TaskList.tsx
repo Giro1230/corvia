@@ -3,11 +3,12 @@ import { StatusDot } from '@/components/StatusBadge'
 import { ago, cn, firstLine } from '@/lib/utils'
 import type { TaskRow } from '@/lib/types'
 import { need, NEED_LABEL } from '@/features/inbox/need'
-import { STATUS } from './status'
+import { statusLabel } from './status'
+import { t as tr } from './texts'
 
 export function TaskList({ tasks, selected }: { tasks?: TaskRow[]; selected?: string }) {
   if (tasks?.length === 0) {
-    return <p className="px-2 py-6 text-center text-muted-foreground">아직 작업이 없습니다.</p>
+    return <p className="px-2 py-6 text-center text-muted-foreground">{tr('noTasks')}</p>
   }
   return (
     <ul className="grid gap-px">
@@ -30,7 +31,7 @@ export function TaskList({ tasks, selected }: { tasks?: TaskRow[]; selected?: st
               <span />
               <span className="flex gap-1.5 truncate text-xs text-muted-foreground">
                 <span className={cn(n === 'approve' && 'text-mint', (n === 'failed' || n === 'review_failed') && 'text-alarm', t.status === 'running' && 'text-lamp')}>
-                  {n ? NEED_LABEL[n] : STATUS[t.status]}
+                  {n ? NEED_LABEL[n] : statusLabel(t.status)}
                 </span>
                 {t.project && <span>· {t.project}</span>}
                 <span>· {ago(t.updated_at)}</span>

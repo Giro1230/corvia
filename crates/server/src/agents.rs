@@ -95,7 +95,14 @@ async fn list(
 }
 
 fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "에이전트를 찾을 수 없습니다")
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        &tr!(
+            "에이전트를 찾을 수 없습니다",
+            "Agent not found",
+            "エージェントが見つかりません"
+        ),
+    )
 }
 
 async fn one(
@@ -157,17 +164,30 @@ pub(crate) fn model_ok(m: &str) -> bool {
 pub(crate) fn validate(i: Input) -> Result<Agent, String> {
     let name = i.name.trim().to_string();
     if !slug_ok(&name, 32, "") {
-        return Err("이름은 영문 소문자 · 숫자 · - · _ 로 32자 이내".into());
+        return Err(tr!(
+            "이름은 영문 소문자 · 숫자 · - · _ 로 32자 이내",
+            "Name must be up to 32 lowercase letters, digits, - or _",
+            "名前は英小文字・数字・-・_ で32文字以内にしてください"
+        ));
     }
     if !CLIS.contains(&i.cli.as_str()) {
-        return Err(format!("CLI는 {} 중 하나", CLIS.join(", ")));
+        let clis = CLIS.join(", ");
+        return Err(tr!(
+            "CLI는 {clis} 중 하나",
+            "CLI must be one of {clis}",
+            "CLIは {clis} のいずれかにしてください"
+        ));
     }
     let model = i
         .model
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
     if model.as_deref().is_some_and(|m| !model_ok(m)) {
-        return Err("모델 이름에 쓸 수 없는 문자가 있습니다".into());
+        return Err(tr!(
+            "모델 이름에 쓸 수 없는 문자가 있습니다",
+            "Model name has characters that aren't allowed",
+            "モデル名に使えない文字が含まれています"
+        ));
     }
     let mut skills: Vec<String> = i
         .skills
@@ -178,18 +198,34 @@ pub(crate) fn validate(i: Input) -> Result<Agent, String> {
     skills.sort();
     skills.dedup();
     if skills.len() > 20 || skills.iter().any(|s| !slug_ok(s, 64, ".:")) {
-        return Err("스킬 이름이 올바르지 않습니다 (최대 20개)".into());
+        return Err(tr!(
+            "스킬 이름이 올바르지 않습니다 (최대 20개)",
+            "Invalid skill names (up to 20)",
+            "スキル名が正しくありません(最大20個)"
+        ));
     }
     if i.timeout_secs.is_some_and(|t| !(10..=3600).contains(&t)) {
-        return Err("타임아웃은 10~3600초".into());
+        return Err(tr!(
+            "타임아웃은 10~3600초",
+            "Timeout must be 10–3600 seconds",
+            "タイムアウトは10〜3600秒にしてください"
+        ));
     }
     let persona = i.persona.trim().to_string();
     if persona.is_empty() || persona.chars().count() > 20_000 {
-        return Err("페르소나는 1~20000자".into());
+        return Err(tr!(
+            "페르소나는 1~20000자",
+            "Persona must be 1–20000 characters",
+            "ペルソナは1〜20000文字にしてください"
+        ));
     }
     let description = i.description.trim().to_string();
     if description.chars().count() > 200 {
-        return Err("설명은 200자 이내".into());
+        return Err(tr!(
+            "설명은 200자 이내",
+            "Description must be 200 characters or fewer",
+            "説明は200文字以内にしてください"
+        ));
     }
     // only the web reads it, but it is stored and shown: keep it to simple pairs
     let character = i
@@ -202,7 +238,11 @@ pub(crate) fn validate(i: Input) -> Result<Agent, String> {
                 .chars()
                 .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "_=:. -".contains(ch))
     }) {
-        return Err("캐릭터 설정이 올바르지 않습니다".into());
+        return Err(tr!(
+            "캐릭터 설정이 올바르지 않습니다",
+            "Invalid character settings",
+            "キャラクター設定が正しくありません"
+        ));
     }
     Ok(Agent {
         name,
@@ -247,9 +287,16 @@ async fn create(
     .execute(&st.db)
     .await;
     match res {
-        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => Err(
-            ApiError::new(StatusCode::CONFLICT, "같은 이름의 에이전트가 이미 있습니다"),
-        ),
+        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => {
+            Err(ApiError::new(
+                StatusCode::CONFLICT,
+                &tr!(
+                    "같은 이름의 에이전트가 이미 있습니다",
+                    "An agent with this name already exists",
+                    "同じ名前のエージェントがすでにあります"
+                ),
+            ))
+        }
         r => {
             r?;
             Ok((
@@ -303,9 +350,11 @@ async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let office = offices::resolve(&st.db, m.workspace_id, q.office).await?;
     if name == ORCHESTRATOR {
-        return Err(bad(
-            "orchestrator는 작업 분배에 필요해서 삭제할 수 없습니다".into(),
-        ));
+        return Err(bad(tr!(
+            "orchestrator는 작업 분배에 필요해서 삭제할 수 없습니다",
+            "The orchestrator can't be deleted; it assigns the tasks",
+            "orchestratorはタスクの割り振りに必要なため削除できません"
+        )));
     }
     let n = sqlx::query("DELETE FROM agents WHERE office_id = $1 AND name = $2")
         .bind(office)
@@ -379,7 +428,11 @@ async fn restore(
     if n == 0 {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
-            "그 버전을 찾을 수 없습니다",
+            &tr!(
+                "그 버전을 찾을 수 없습니다",
+                "Version not found",
+                "そのバージョンが見つかりません"
+            ),
         ));
     }
     one(State(st), m, Path((ws, name)), Query(q)).await

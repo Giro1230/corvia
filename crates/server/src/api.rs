@@ -60,16 +60,24 @@ async fn setup(
     if Sha256::digest(req.token.trim()) != Sha256::digest(&*st.setup_token) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "설정 토큰이 맞지 않습니다 (서버 로그의 first-run setup 줄 확인)",
+            &tr!("설정 토큰이 맞지 않습니다 (서버 로그의 first-run setup 줄 확인)", "Setup token doesn't match (see the first-run setup line in the server log)", "セットアップトークンが一致しません(サーバーログの first-run setup の行を確認してください)"),
         ));
     }
     let email = req.email.trim().to_lowercase();
     let (name, workspace) = (req.name.trim(), req.workspace.trim());
     if !email.contains('@') || name.is_empty() || workspace.is_empty() {
-        return Err(bad("이메일, 이름, 워크스페이스 이름을 입력하세요"));
+        return Err(bad(&tr!(
+            "이메일, 이름, 워크스페이스 이름을 입력하세요",
+            "Enter an email, name and workspace name",
+            "メールアドレス、名前、ワークスペース名を入力してください"
+        )));
     }
     if req.password.chars().count() < 8 {
-        return Err(bad("비밀번호는 8자 이상이어야 합니다"));
+        return Err(bad(&tr!(
+            "비밀번호는 8자 이상이어야 합니다",
+            "Password must be at least 8 characters",
+            "パスワードは8文字以上にしてください"
+        )));
     }
     let hash = auth::hash_password(&req.password);
 
@@ -84,7 +92,11 @@ async fn setup(
     if any {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "이미 설정이 끝난 서버입니다",
+            &tr!(
+                "이미 설정이 끝난 서버입니다",
+                "This server is already set up",
+                "このサーバーはすでにセットアップ済みです"
+            ),
         ));
     }
     let user_id: Uuid = sqlx::query_scalar(
@@ -131,7 +143,11 @@ async fn login(
     let wrong = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "이메일 또는 비밀번호가 맞지 않습니다",
+            &tr!(
+                "이메일 또는 비밀번호가 맞지 않습니다",
+                "Wrong email or password",
+                "メールアドレスまたはパスワードが正しくありません"
+            ),
         )
     };
     let row: Option<(Uuid, String)> =
@@ -143,7 +159,11 @@ async fn login(
     if key.as_deref().is_some_and(|k| !st.logins.attempt(k)) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
+            &tr!(
+                "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
+                "Too many login attempts. Try again in 15 minutes",
+                "ログイン試行が多すぎます。15分後にもう一度お試しください"
+            ),
         ));
     }
     if !auth::verify_password(&req.password, row.as_ref().map(|r| r.1.as_str())) {
@@ -239,7 +259,11 @@ async fn delete_workspace(
     if n == 0 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "워크스페이스 이름이 맞지 않습니다",
+            &tr!(
+                "워크스페이스 이름이 맞지 않습니다",
+                "Workspace name doesn't match",
+                "ワークスペース名が一致しません"
+            ),
         ));
     }
     tx.commit().await?;
@@ -265,13 +289,21 @@ async fn delete_account(
     if !st.logins.attempt(&key) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "비밀번호 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
+            &tr!(
+                "비밀번호 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요",
+                "Too many password attempts. Try again in 15 minutes",
+                "パスワードの試行が多すぎます。15分後にもう一度お試しください"
+            ),
         ));
     }
     if !auth::verify_password(&req.password, Some(&hash)) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "비밀번호가 맞지 않습니다",
+            &tr!(
+                "비밀번호가 맞지 않습니다",
+                "Wrong password",
+                "パスワードが正しくありません"
+            ),
         ));
     }
     st.logins.clear(&key);
@@ -303,13 +335,14 @@ async fn delete_account(
         .map(|w| w.1.as_str())
         .collect();
     if !shared.is_empty() {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            format!(
-                "다른 멤버가 있는 워크스페이스의 마지막 소유자입니다: {}. 다른 사람을 소유자로 정하거나 워크스페이스를 지운 뒤 다시 하세요",
-                shared.join(", ")
-            ),
-        ));
+        return Err(ApiError(StatusCode::CONFLICT, {
+            let ws = shared.join(", ");
+            tr!(
+                    "다른 멤버가 있는 워크스페이스의 마지막 소유자입니다: {ws}. 다른 사람을 소유자로 정하거나 워크스페이스를 지운 뒤 다시 하세요",
+                    "You're the last owner of workspaces that have other members: {ws}. Make someone else an owner or delete the workspace, then try again",
+                    "他のメンバーがいるワークスペースの最後のオーナーです: {ws}。他の人をオーナーにするか、ワークスペースを削除してからもう一度お試しください"
+                )
+        }));
     }
     let alone: Vec<Uuid> = sole.iter().map(|w| w.0).collect();
     let runners: Vec<Uuid> = sqlx::query_scalar(

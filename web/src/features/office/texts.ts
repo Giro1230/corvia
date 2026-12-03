@@ -1,0 +1,43 @@
+import { texts } from '@/lib/i18n'
+
+export const t = texts(
+  {
+    summaryIdle: '{office}: 모두 쉬는 중',
+    summaryBusy: '{office}: {names} 일하는 중',
+    office: '오피스',
+    ofTotal: '{n}명 중',
+    busyN: '{n}명 일하는 중',
+    queuedN: ', 대기 중인 작업 {n}개',
+    allResting: '지금은 모두 쉬고 있습니다.',
+    assignLink: '작업을 맡기면',
+    afterAssign: ' 맡은 팀원이 자기 책상으로 가서 앉습니다.',
+    nowDoing: '지금 하는 일',
+    resting: '쉬는 중',
+  },
+  {
+    summaryIdle: '{office}: everyone resting',
+    summaryBusy: '{office}: {names} working',
+    office: 'Office',
+    ofTotal: 'Of {n},',
+    busyN: '{n} working',
+    queuedN: (v) => (v.n === 1 ? ', 1 task queued' : `, ${v.n} tasks queued`),
+    allResting: 'Everyone is resting.',
+    assignLink: 'Assign a task',
+    afterAssign: ' and the agents on it walk to their desks.',
+    nowDoing: 'Working now',
+    resting: 'Resting',
+  },
+  {
+    summaryIdle: '{office}: 全員休憩中',
+    summaryBusy: '{office}: {names} が作業中',
+    office: 'オフィス',
+    ofTotal: '{n}人中',
+    busyN: '{n}人が作業中',
+    queuedN: '、待機中のタスク{n}件',
+    allResting: '今は全員休憩中です。',
+    assignLink: 'タスクを依頼すると',
+    afterAssign: '、担当のエージェントが自分の席に着きます。',
+    nowDoing: '作業中',
+    resting: '休憩中',
+  },
+)

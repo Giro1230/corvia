@@ -5,17 +5,11 @@ import { Confirm } from '@/components/Confirm'
 import { Pill } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { useTasks, useTaskSend } from '@/features/tasks/api'
-import { PR_CONFIRM } from '@/features/tasks/status'
+import { prConfirm } from '@/features/tasks/status'
 import type { TaskRow } from '@/lib/types'
 import { ago, cn, firstLine } from '@/lib/utils'
 import { need, NEED_LABEL, type Need } from './need'
-
-const HINT: Record<Need, string> = {
-  approve: '에이전트가 만든 변경을 확인하고 반영하거나 버리세요.',
-  failed: '실행이 실패했습니다. 원인을 보고 다시 실행하세요.',
-  review_failed: '검토를 정해진 횟수 안에 통과하지 못했습니다. 마지막 지적을 확인하세요.',
-  waiting_runner: '이 작업을 실행할 러너가 꺼져 있습니다.',
-}
+import { t as tx } from './texts'
 
 const TONE = { approve: 'yours', failed: 'bad', review_failed: 'bad', waiting_runner: 'yours' } as const
 const RAIL = { approve: 'bg-mint', failed: 'bg-alarm', review_failed: 'bg-alarm', waiting_runner: 'bg-mint' }
@@ -31,14 +25,14 @@ export function InboxPage() {
   return (
     <div className="mx-auto grid max-w-3xl gap-5 px-4 py-6 lg:px-8">
       <header className="flex items-baseline gap-2">
-        <h1 className="text-lg font-semibold">수신함</h1>
+        <h1 className="text-lg font-semibold">{tx('title')}</h1>
         {items && items.length > 0 && <span className="text-muted-foreground">{items.length}</span>}
       </header>
       {items?.length === 0 && (
         <div className="grid justify-items-center gap-2 rounded-xl border border-dashed py-16 text-center">
           <Inbox className="size-7 text-muted-foreground" aria-hidden />
-          <p className="font-medium">처리할 일이 없습니다</p>
-          <p className="text-muted-foreground">승인할 변경이나 실패한 작업이 생기면 여기에 모입니다.</p>
+          <p className="font-medium">{tx('empty')}</p>
+          <p className="text-muted-foreground">{tx('empty_hint')}</p>
         </div>
       )}
       <ul className="grid gap-3">
@@ -70,29 +64,29 @@ function Item({ t, n }: { t: TaskRow; n: Need }) {
         </span>
       </div>
       <p className="mt-2 text-muted-foreground">
-        {HINT[n]}
-        {n === 'approve' && t.review_failed && ' 검토를 통과하지 못한 변경입니다.'}
+        {tx(`hint_${n}`)}
+        {n === 'approve' && t.review_failed && tx('review_not_passed')}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {n === 'approve' && (
           <>
             <Button size="sm" disabled={busy} onClick={() => post('apply', { action: 'merge' })}>
-              <GitMerge /> 반영
+              <GitMerge /> {tx('merge')}
             </Button>
-            <Confirm title="PR을 만들까요?" description={PR_CONFIRM} action="PR 만들기" onConfirm={() => post('apply', { action: 'pr' })}>
+            <Confirm title={tx('pr_title')} description={prConfirm()} action={tx('pr_make')} onConfirm={() => post('apply', { action: 'pr' })}>
               <Button size="sm" variant="outline" disabled={busy}>
-                <GitPullRequest /> PR 만들기
+                <GitPullRequest /> {tx('pr_make')}
               </Button>
             </Confirm>
             <Confirm
-              title="이 변경을 버릴까요?"
-              description="브랜치와 작업 폴더가 삭제됩니다. 되돌릴 수 없습니다."
-              action="버리기"
+              title={tx('discard_title')}
+              description={tx('discard_desc')}
+              action={tx('discard')}
               danger
               onConfirm={() => post('apply', { action: 'discard' })}
             >
               <Button size="sm" variant="ghost" className="text-alarm hover:text-alarm" disabled={busy}>
-                <Trash2 /> 버리기
+                <Trash2 /> {tx('discard')}
               </Button>
             </Confirm>
           </>
@@ -100,20 +94,20 @@ function Item({ t, n }: { t: TaskRow; n: Need }) {
         {(n === 'failed' || n === 'review_failed') && (
           <>
             <Button size="sm" disabled={busy} onClick={() => post('rerun')}>
-              <RotateCw /> 다시 실행
+              <RotateCw /> {tx('rerun')}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => post('dismiss')}>
-              확인함
+              {tx('dismiss')}
             </Button>
           </>
         )}
         {n === 'waiting_runner' && (
           <Button size="sm" variant="outline" asChild>
-            <Link to="/settings">러너 연결하기</Link>
+            <Link to="/settings">{tx('connect_runner')}</Link>
           </Button>
         )}
         <Button size="sm" variant="link" asChild className="ml-auto text-muted-foreground">
-          <Link to={`/tasks/${t.id}`}>자세히</Link>
+          <Link to={`/tasks/${t.id}`}>{tx('details')}</Link>
         </Button>
       </div>
     </li>

@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { LangSelect } from '@/components/LangSelect'
 import { Wordmark } from '@/components/Wordmark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,7 +39,10 @@ export function AuthForm({
   return (
     <main className="grid min-h-svh place-items-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <Wordmark className="mb-8 text-lg" />
+        <div className="mb-8 flex items-center justify-between">
+          <Wordmark className="text-lg" />
+          <LangSelect />
+        </div>
         <form onSubmit={onSubmit} className="grid gap-5 rounded-xl border bg-card p-6">
           <div className="grid gap-1.5">
             <h1 className="text-xl font-semibold">{title}</h1>

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/api'
 import { Layout } from './Layout'
 import { RequireAuth } from './RequireAuth'
+import { t } from './texts'
 
 // Screens load on first visit (each brings its own chunk).
 const page =
@@ -44,11 +45,11 @@ function RouteError() {
   const error = useRouteError()
   return (
     <div role="alert" className="mx-auto grid max-w-md gap-3 px-6 py-24 text-center">
-      <h1 className="text-lg font-semibold">이 화면을 표시하지 못했습니다</h1>
+      <h1 className="text-lg font-semibold">{t('crashed')}</h1>
       <p className="break-words text-muted-foreground">{errorText(error)}</p>
       <div>
         <Button variant="outline" onClick={() => location.reload()}>
-          새로고침
+          {t('reload')}
         </Button>
       </div>
     </div>

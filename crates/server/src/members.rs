@@ -70,9 +70,11 @@ async fn not_last_owner(
     .fetch_all(&mut *tx)
     .await?;
     if owners == [user] {
-        return Err(bad(
+        return Err(bad(&tr!(
             "소유자가 한 명뿐입니다. 다른 사람을 소유자로 바꾼 뒤에 하세요",
-        ));
+            "You're the only owner. Make someone else an owner first",
+            "オーナーが1人だけです。先に他の人をオーナーにしてください"
+        )));
     }
     Ok(())
 }
@@ -90,7 +92,11 @@ async fn set_role(
 ) -> Result<StatusCode, ApiError> {
     m.owner()?;
     if !ROLES.contains(&req.role.as_str()) {
-        return Err(bad("역할은 owner 또는 member"));
+        return Err(bad(&tr!(
+            "역할은 owner 또는 member",
+            "Role must be owner or member",
+            "役割は owner または member にしてください"
+        )));
     }
     let mut tx = st.db.begin().await?;
     if req.role != "owner" {
@@ -107,7 +113,11 @@ async fn set_role(
     if n == 0 {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
-            "멤버를 찾을 수 없습니다",
+            &tr!(
+                "멤버를 찾을 수 없습니다",
+                "Member not found",
+                "メンバーが見つかりません"
+            ),
         ));
     }
     tx.commit().await?;
@@ -134,7 +144,11 @@ async fn remove(
     if n == 0 {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
-            "멤버를 찾을 수 없습니다",
+            &tr!(
+                "멤버를 찾을 수 없습니다",
+                "Member not found",
+                "メンバーが見つかりません"
+            ),
         ));
     }
     // runners they paired stop getting this workspace's work; so do their pairing codes
@@ -196,7 +210,11 @@ async fn invite(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     m.owner()?;
     if !ROLES.contains(&req.role.as_str()) {
-        return Err(bad("역할은 owner 또는 member"));
+        return Err(bad(&tr!(
+            "역할은 owner 또는 member",
+            "Role must be owner or member",
+            "役割は owner または member にしてください"
+        )));
     }
     let token = auth::new_token();
     sqlx::query(
@@ -228,7 +246,11 @@ async fn cancel(
 fn gone() -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
-        "초대 링크가 없거나, 이미 쓰였거나, 기한이 지났습니다",
+        &tr!(
+            "초대 링크가 없거나, 이미 쓰였거나, 기한이 지났습니다",
+            "This invite link doesn't exist, was already used, or has expired",
+            "招待リンクが存在しないか、使用済みか、期限切れです"
+        ),
     )
 }
 
@@ -309,10 +331,18 @@ async fn signup(
     let email = req.email.trim().to_lowercase();
     let name = req.name.trim();
     if !email.contains('@') || email.len() > 254 || name.is_empty() || name.chars().count() > 100 {
-        return Err(bad("이메일과 이름을 입력하세요"));
+        return Err(bad(&tr!(
+            "이메일과 이름을 입력하세요",
+            "Enter an email and name",
+            "メールアドレスと名前を入力してください"
+        )));
     }
     if req.password.chars().count() < 8 {
-        return Err(bad("비밀번호는 8자 이상이어야 합니다"));
+        return Err(bad(&tr!(
+            "비밀번호는 8자 이상이어야 합니다",
+            "Password must be at least 8 characters",
+            "パスワードは8文字以上にしてください"
+        )));
     }
     let hash = auth::hash_password(&req.password);
     let mut tx = st.db.begin().await?;
@@ -328,7 +358,11 @@ async fn signup(
     let user = user.ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
-            "이미 있는 계정입니다. 로그인한 뒤 링크를 다시 여세요",
+            &tr!(
+                "이미 있는 계정입니다. 로그인한 뒤 링크를 다시 여세요",
+                "This account already exists. Log in, then open the link again",
+                "このアカウントはすでに存在します。ログインしてからリンクを開き直してください"
+            ),
         )
     })?;
     accept(&mut tx, &token, user).await?;

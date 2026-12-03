@@ -94,7 +94,11 @@ async fn delete_runner(
     if !exists {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
-            "러너를 찾을 수 없습니다",
+            &tr!(
+                "러너를 찾을 수 없습니다",
+                "Runner not found",
+                "ランナーが見つかりません"
+            ),
         ));
     }
     let mut tx = st.db.begin().await?;
@@ -176,7 +180,11 @@ async fn create_task(
     if body.is_empty() || body.chars().count() > MAX_TASK_CHARS {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "작업 내용은 1~20000자여야 합니다",
+            &tr!(
+                "작업 내용은 1~20000자여야 합니다",
+                "Task must be 1–20000 characters",
+                "タスクの内容は1〜20000文字にしてください"
+            ),
         ));
     }
     if let Some(p) = &req.project {
@@ -190,7 +198,11 @@ async fn create_task(
         if !mine {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "프로젝트의 러너를 찾을 수 없습니다",
+                &tr!(
+                    "프로젝트의 러너를 찾을 수 없습니다",
+                    "Runner for the project not found",
+                    "プロジェクトのランナーが見つかりません"
+                ),
             ));
         }
     }
@@ -204,7 +216,11 @@ async fn create_task(
         let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
         for (name, o) in &mut overrides {
             if !team.contains(name) {
-                return Err(bad(format!("이 오피스에 {name} 에이전트가 없습니다")));
+                return Err(bad(tr!(
+                    "이 오피스에 {name} 에이전트가 없습니다",
+                    "This office has no agent named {name}",
+                    "このオフィスに {name} エージェントはいません"
+                )));
             }
             o.model = o
                 .model
@@ -215,16 +231,22 @@ async fn create_task(
                 .as_deref()
                 .is_some_and(|c| !crate::agents::CLIS.contains(&c))
             {
-                return Err(bad(format!(
-                    "CLI는 {} 중 하나",
-                    crate::agents::CLIS.join(", ")
+                let clis = crate::agents::CLIS.join(", ");
+                return Err(bad(tr!(
+                    "CLI는 {clis} 중 하나",
+                    "CLI must be one of {clis}",
+                    "CLIは {clis} のいずれかにしてください"
                 )));
             }
             if o.model
                 .as_deref()
                 .is_some_and(|m| !crate::agents::model_ok(m))
             {
-                return Err(bad("모델 이름에 쓸 수 없는 문자가 있습니다".into()));
+                return Err(bad(tr!(
+                    "모델 이름에 쓸 수 없는 문자가 있습니다",
+                    "Model name has characters that aren't allowed",
+                    "モデル名に使えない文字が含まれています"
+                )));
             }
         }
         overrides.retain(|_, o| o.cli.is_some() || o.model.is_some());
@@ -331,7 +353,11 @@ async fn dismiss_task(
     if n == 0 {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "확인할 실패나 리뷰 미통과가 없습니다",
+            &tr!(
+                "확인할 실패나 리뷰 미통과가 없습니다",
+                "No failures or failed reviews to acknowledge",
+                "確認する失敗やレビュー不合格はありません"
+            ),
         ));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -420,7 +446,7 @@ async fn get_task(
     .bind(which.run)
     .fetch_optional(&st.db)
     .await?
-    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "작업을 찾을 수 없습니다"))?;
+    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, &tr!("작업을 찾을 수 없습니다", "Task not found", "タスクが見つかりません")))?;
     task.runs = sqlx::query_as(
         "SELECT id, status, extract(epoch FROM created_at)::float8 AS created_at
          FROM runs WHERE task_id = $1 ORDER BY created_at",
@@ -475,12 +501,18 @@ async fn apply_task(
     let Some((run_id, Some(runner_id), Some(project), Some(_), Some(base_branch), task, stat)) =
         row
     else {
-        return Err(conflict("확인 대기 중인 변경이 없습니다"));
+        return Err(conflict(&tr!(
+            "확인 대기 중인 변경이 없습니다",
+            "No changes awaiting review",
+            "確認待ちの変更はありません"
+        )));
     };
     if !st.hub.is_online(runner_id) {
-        return Err(conflict(
+        return Err(conflict(&tr!(
             "변경을 만든 러너가 연결되어 있지 않습니다. 러너를 켜고 다시 시도하세요",
-        ));
+            "The runner that made the changes isn't connected. Start the runner and try again",
+            "変更を作成したランナーが接続されていません。ランナーを起動してもう一度お試しください"
+        )));
     }
     let claimed = sqlx::query(
         "UPDATE runs SET status = 'applying', result = NULL WHERE id = $1 AND status = 'review'",
@@ -491,7 +523,11 @@ async fn apply_task(
     .rows_affected()
         == 1;
     if !claimed {
-        return Err(conflict("이미 처리 중입니다"));
+        return Err(conflict(&tr!(
+            "이미 처리 중입니다",
+            "Already in progress",
+            "すでに処理中です"
+        )));
     }
     let (title, body) = if req.action == ApplyAction::Pr {
         pr_text(&task, stat.as_deref().unwrap_or(""), run_id)
@@ -511,7 +547,11 @@ async fn apply_task(
             .bind(run_id)
             .execute(&st.db)
             .await?;
-        return Err(conflict("러너에 보내지 못했습니다. 다시 시도하세요"));
+        return Err(conflict(&tr!(
+            "러너에 보내지 못했습니다. 다시 시도하세요",
+            "Couldn't send to the runner. Try again",
+            "ランナーに送信できませんでした。もう一度お試しください"
+        )));
     }
     Ok(StatusCode::ACCEPTED)
 }
@@ -578,7 +618,7 @@ async fn latest_run(
     .bind(workspace_id)
     .fetch_optional(&st.db)
     .await?
-    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "작업을 찾을 수 없습니다"))
+    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, &tr!("작업을 찾을 수 없습니다", "Task not found", "タスクが見つかりません")))
 }
 
 /// Run the task again as a new run; earlier runs stay in its history.
@@ -589,14 +629,20 @@ async fn rerun_task(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (_, status, _) = latest_run(&st, m.workspace_id, task_id).await?;
     let blocked = match status.as_str() {
-        "queued" | "running" => Some("이미 실행 중입니다"),
-        "review" | "applying" => {
-            Some("확인 대기 중인 변경을 먼저 반영하거나 버리거나 PR로 만드세요")
-        }
+        "queued" | "running" => Some(tr!(
+            "이미 실행 중입니다",
+            "Already running",
+            "すでに実行中です"
+        )),
+        "review" | "applying" => Some(tr!(
+            "확인 대기 중인 변경을 먼저 반영하거나 버리거나 PR로 만드세요",
+            "Merge, discard or open a PR for the changes awaiting review first",
+            "確認待ちの変更を先に反映、破棄、または PR にしてください"
+        )),
         _ => None,
     };
     if let Some(msg) = blocked {
-        return Err(ApiError::new(StatusCode::CONFLICT, msg));
+        return Err(ApiError::new(StatusCode::CONFLICT, &msg));
     }
     let run_id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO runs (task_id, workspace_id)
@@ -608,7 +654,12 @@ async fn rerun_task(
     .bind(m.workspace_id)
     .fetch_optional(&st.db)
     .await?;
-    let run_id = run_id.ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "이미 실행 중입니다"))?;
+    let run_id = run_id.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            &tr!("이미 실행 중입니다", "Already running", "すでに実行中です"),
+        )
+    })?;
     hub::dispatch_pending(&st, m.workspace_id).await?;
     Ok((StatusCode::CREATED, Json(json!({ "run_id": run_id }))))
 }
@@ -638,7 +689,11 @@ async fn cancel_task(
     match (was.as_deref(), runner_id) {
         (None, _) => Err(ApiError::new(
             StatusCode::CONFLICT,
-            "대기 중이거나 실행 중인 작업만 취소할 수 있습니다",
+            &tr!(
+                "대기 중이거나 실행 중인 작업만 취소할 수 있습니다",
+                "Only queued or running tasks can be canceled",
+                "キャンセルできるのは待機中または実行中のタスクのみです"
+            ),
         )),
         (Some("running"), Some(runner)) => {
             st.hub.send(

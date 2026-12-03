@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { AgentEditor } from './AgentEditor'
 import { useAgent, useAgents } from './api'
 import { OfficeBar } from './OfficeBar'
+import { t } from './texts'
 
 /** The chosen office's team on the left, the agent being edited on the right. */
 export function TeamPage() {
@@ -23,7 +24,7 @@ export function TeamPage() {
         )}
       >
         <OfficeBar />
-        <ul className="grid gap-px" aria-label="팀원">
+        <ul className="grid gap-px" aria-label={t('agents')}>
           {agents?.map((a) => (
             <li key={a.name}>
               <Link
@@ -37,7 +38,7 @@ export function TeamPage() {
                   <span className="truncate text-xs text-muted-foreground">
                     {a.cli}
                     {a.model ? ` · ${a.model}` : ''}
-                    {a.review ? ' · 검토' : ''}
+                    {a.review ? ` · ${t('reviewTag')}` : ''}
                   </span>
                 </span>
                 <span className="text-xs text-muted-foreground">v{a.version}</span>
@@ -47,7 +48,7 @@ export function TeamPage() {
         </ul>
         <Button variant="outline" asChild>
           <Link to="/team/new">
-            <Plus /> 새 에이전트
+            <Plus /> {t('newAgent')}
           </Link>
         </Button>
       </aside>
@@ -60,9 +61,9 @@ export function TeamPage() {
         ) : (
           <div className="grid h-svh place-content-center justify-items-center gap-3 px-6 text-center">
             <Users className="size-8 text-muted-foreground" aria-hidden />
-            <h2 className="text-base font-semibold">팀원을 골라 역할을 바꿔 보세요</h2>
+            <h2 className="text-base font-semibold">{t('pickAgent')}</h2>
             <p className="max-w-sm text-muted-foreground">
-              CLI · 모델 · 페르소나 · 스킬을 바꾸면 다음 작업부터 적용됩니다. 지난 작업 기록은 실행 당시 설정 그대로 남습니다.
+              {t('pickAgentDesc')}
             </p>
           </div>
         )}

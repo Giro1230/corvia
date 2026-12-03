@@ -1,9 +1,10 @@
 import { Check, Copy } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { t } from './texts'
 
 /** A shell command with a copy button. */
-export function Command({ text, label = '명령 복사' }: { text: string; label?: string }) {
+export function Command({ text, label = t('copyCommand') }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     await navigator.clipboard.writeText(text)

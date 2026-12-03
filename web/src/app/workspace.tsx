@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useApi } from '@/lib/query'
 import type { Me, Office, Workspace } from '@/lib/types'
+import { t } from './texts'
 
 type Ctx = {
   me: Me
@@ -38,8 +39,8 @@ export function WorkspaceProvider({ me, children }: { me: Me; children: ReactNod
 function NoWorkspace() {
   return (
     <main className="mx-auto grid max-w-md gap-2 px-6 py-24 text-center">
-      <h1 className="text-lg font-semibold">속한 워크스페이스가 없습니다</h1>
-      <p className="text-muted-foreground">워크스페이스 소유자에게 초대 링크를 받아 여세요.</p>
+      <h1 className="text-lg font-semibold">{t('noWorkspace')}</h1>
+      <p className="text-muted-foreground">{t('noWorkspaceHint')}</p>
     </main>
   )
 }

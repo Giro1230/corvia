@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import type { Step, TaskDetail as Task } from '@/lib/types'
 import { cn, dateTime, firstLine, took } from '@/lib/utils'
 import { useTask, useTaskSend } from './api'
-import { passed, PR_CONFIRM, RERUNNABLE, SETTLED, STATUS } from './status'
+import { passed, prConfirm, RERUNNABLE, SETTLED, statusLabel } from './status'
+import { t } from './texts'
 
 const Markdown = lazy(() => import('@/components/Markdown'))
 
@@ -35,12 +36,12 @@ export default function TaskDetail({ id }: { id: string }) {
             <StatusBadge status={task.status} />
             {latest && (task.status === 'queued' || task.status === 'running') && (
               <Button variant="outline" size="sm" onClick={() => act('cancel')} disabled={send.isPending}>
-                <Square /> 취소
+                <Square /> {t('cancel')}
               </Button>
             )}
             {latest && RERUNNABLE.includes(task.status) && (
               <Button variant="outline" size="sm" onClick={() => act('rerun')} disabled={send.isPending}>
-                <RotateCw /> 다시 실행
+                <RotateCw /> {t('retry')}
               </Button>
             )}
           </div>
@@ -48,11 +49,11 @@ export default function TaskDetail({ id }: { id: string }) {
         <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
           <span>{dateTime(task.created_at)}</span>
           {task.office && <span>· {task.office}</span>}
-          {task.runner && <span>· 러너 {task.runner}</span>}
+          {task.runner && <span>· {t('runner', { name: task.runner })}</span>}
           {task.started_at && task.finished_at && <span>· {took(task.started_at, task.finished_at)}</span>}
         </p>
         {task.runs.length > 1 && (
-          <nav aria-label="실행 기록" className="flex flex-wrap gap-1">
+          <nav aria-label={t('runHistory')} className="flex flex-wrap gap-1">
             {task.runs.map((r, i) => {
               const on = r.id === (run ?? latestId)
               return (
@@ -65,7 +66,7 @@ export default function TaskDetail({ id }: { id: string }) {
                     on && 'bg-shelf text-foreground',
                   )}
                 >
-                  실행 {i + 1} · {STATUS[r.status]}
+                  {t('runN', { n: i + 1 })} · {statusLabel(r.status)}
                 </button>
               )
             })}
@@ -76,40 +77,40 @@ export default function TaskDetail({ id }: { id: string }) {
       {task.body.includes('\n') && (
         <pre className="rounded-lg border bg-card p-3 font-sans whitespace-pre-wrap">{task.body}</pre>
       )}
-      {task.status === 'queued' && <Callout tone="warn">연결된 러너를 기다리는 중입니다.</Callout>}
+      {task.status === 'queued' && <Callout tone="warn">{t('waitingRunner')}</Callout>}
       {task.notice && <Callout>{task.notice}</Callout>}
       {Object.keys(task.overrides ?? {}).length > 0 && (
         <Callout>
-          이번 작업만:{' '}
+          {t('onlyThisTask')}{' '}
           {Object.entries(task.overrides)
-            .map(([name, o]) => `${name} → ${[o.cli, o.model && `모델 ${o.model}`].filter(Boolean).join(' · ')}`)
+            .map(([name, o]) => `${name} → ${[o.cli, o.model && t('model', { model: o.model })].filter(Boolean).join(' · ')}`)
             .join(', ')}
         </Callout>
       )}
       {task.error && <Callout tone="error">{task.error}</Callout>}
       {task.review_failed && task.status !== 'running' && (
         <Callout tone="warn">
-          검토를 정해진 횟수 안에 통과하지 못했습니다. 마지막 지적을 보고 다시 실행하거나, 이대로 반영할지 정하세요.
+          {t('reviewFailed')}
         </Callout>
       )}
 
       {task.plan && (
         <details className="group rounded-lg border bg-card">
           <summary className="cursor-pointer px-3.5 py-2.5 text-muted-foreground select-none hover:text-foreground">
-            팀장의 계획
+            {t('leadPlan')}
           </summary>
           <pre className="border-t px-3.5 py-3 font-sans leading-relaxed whitespace-pre-wrap">{task.plan}</pre>
         </details>
       )}
 
-      <ol aria-label="단계" className="grid gap-4">
+      <ol aria-label={t('steps')} className="grid gap-4">
         {task.steps.map((s, i) => (
           <StepCard key={s.idx} step={s} last={i === task.steps.length - 1} />
         ))}
         {task.status === 'running' && task.steps.length === 0 && (
           <li className="flex items-center gap-3 text-lamp">
             <span aria-hidden className="size-2 animate-lamp rounded-full bg-lamp" />
-            팀장이 계획을 세우는 중…
+            {t('planning')}
           </li>
         )}
       </ol>
@@ -140,7 +141,7 @@ function StepCard({ step: s, last }: { step: Step; last: boolean }) {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <strong className="font-semibold">{s.agent_name}</strong>
           {snap?.review && s.output && (
-            <Pill tone={passed(s.output) ? 'yours' : 'bad'}>{passed(s.output) ? '통과' : '수정 요청'}</Pill>
+            <Pill tone={passed(s.output) ? 'yours' : 'bad'}>{passed(s.output) ? t('pass') : t('changesRequested')}</Pill>
           )}
           <span className="text-xs text-muted-foreground">
             {snap?.cli}
@@ -160,19 +161,19 @@ function StepCard({ step: s, last }: { step: Step; last: boolean }) {
           ) : s.live ? (
             <Live text={s.live} />
           ) : (
-            live && <p className="text-lamp/80">작업 중…</p>
+            live && <p className="text-lamp/80">{t('working')}</p>
           )}
         </div>
 
         {snap && (
           <details className="mt-3">
             <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
-              실행 당시 설정
+              {t('snapshot')}
             </summary>
             <div className="mt-2 grid gap-2 rounded-lg bg-ink p-3 text-xs">
               <p className="text-muted-foreground">
-                CLI {snap.cli} · 모델 {snap.model ?? '기본값'}
-                {snap.skills?.length > 0 && ` · 스킬 ${snap.skills.join(', ')}`}
+                CLI {snap.cli} · {t('model', { model: snap.model ?? t('defaultModel') })}
+                {snap.skills?.length > 0 && ` · ${t('skills', { list: snap.skills.join(', ') })}`}
               </p>
               <pre className="font-sans leading-relaxed whitespace-pre-wrap">{snap.persona}</pre>
             </div>
@@ -192,7 +193,7 @@ function Live({ text }: { text: string }) {
   return (
     <pre
       ref={ref}
-      aria-label="진행 중인 출력"
+      aria-label={t('liveOutput')}
       className="max-h-72 overflow-auto rounded-lg border border-lamp/25 bg-ink p-3 font-mono text-[0.8rem] leading-relaxed whitespace-pre-wrap"
     >
       {text.split('\n').map((line, i) => (
@@ -218,7 +219,7 @@ function Changes({ task, path }: { task: Task; path: string }) {
     <section aria-labelledby="changes-h" className="grid gap-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="changes-h" className="font-semibold">
-          변경 사항
+          {t('changes')}
         </h2>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {task.project}
@@ -230,7 +231,7 @@ function Changes({ task, path }: { task: Task; path: string }) {
         </span>
       </div>
 
-      {!task.branch && <p className="text-muted-foreground">파일 변경이 없습니다.</p>}
+      {!task.branch && <p className="text-muted-foreground">{t('noChanges')}</p>}
       {task.diff_stat && <pre className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">{task.diff_stat}</pre>}
       {task.diff && <Diff text={task.diff} />}
       {task.result && !task.pr_url && <Callout tone={task.status === 'review' ? 'error' : 'ok'}>{task.result}</Callout>}
@@ -238,37 +239,37 @@ function Changes({ task, path }: { task: Task; path: string }) {
       {task.status === 'review' && (
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => apply('merge')} disabled={busy}>
-            <GitMerge /> {task.base_branch}에 반영
+            <GitMerge /> {t('mergeInto', { base: task.base_branch ?? '' })}
           </Button>
-          <Confirm title="PR을 만들까요?" description={PR_CONFIRM} action="PR 만들기" onConfirm={() => apply('pr')}>
+          <Confirm title={t('prTitle')} description={prConfirm()} action={t('makePr')} onConfirm={() => apply('pr')}>
             <Button variant="outline" disabled={busy}>
-              <GitPullRequest /> PR 만들기
+              <GitPullRequest /> {t('makePr')}
             </Button>
           </Confirm>
           <Confirm
-            title="이 변경을 버릴까요?"
-            description={`${task.branch} 브랜치와 작업 폴더가 삭제됩니다. 되돌릴 수 없습니다.`}
-            action="버리기"
+            title={t('discardTitle')}
+            description={t('discardDesc', { branch: task.branch ?? '' })}
+            action={t('discard')}
             danger
             onConfirm={() => apply('discard')}
           >
             <Button variant="ghost" className="text-alarm hover:text-alarm" disabled={busy}>
-              <Trash2 /> 버리기
+              <Trash2 /> {t('discard')}
             </Button>
           </Confirm>
           <p className="basis-full text-xs text-muted-foreground">
-            반영은 러너 PC의 저장소가 {task.base_branch} 브랜치이고 커밋 안 된 변경이 없을 때만 됩니다.
+            {t('mergeHint', { base: task.base_branch ?? '' })}
           </p>
         </div>
       )}
       {task.status === 'applying' && (
         <p className="flex items-center gap-2 text-lamp">
-          <span aria-hidden className="size-2 animate-lamp rounded-full bg-lamp" /> 러너가 처리하는 중…
+          <span aria-hidden className="size-2 animate-lamp rounded-full bg-lamp" /> {t('runnerBusy')}
         </p>
       )}
       {task.pr_url && (
         <Callout tone="ok">
-          PR을 만들었습니다:{' '}
+          {t('prMade')}{' '}
           <a href={task.pr_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1">
             {task.pr_url} <ExternalLink className="size-3.5" />
           </a>

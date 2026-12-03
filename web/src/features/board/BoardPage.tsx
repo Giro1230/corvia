@@ -2,16 +2,23 @@ import { Link } from 'react-router'
 import { Pill, StatusBadge } from '@/components/StatusBadge'
 import { need, NEED_LABEL } from '@/features/inbox/need'
 import { useTasks } from '@/features/tasks/api'
+import { texts } from '@/lib/i18n'
 import type { Status, TaskRow } from '@/lib/types'
 import { ago, cn, firstLine } from '@/lib/utils'
 
+const tx = texts(
+  { queued: '대기', running: '실행 중', needs_you: '확인 필요', done: '완료', none: '없음' },
+  { queued: 'Queued', running: 'Running', needs_you: 'Needs you', done: 'Done', none: 'None' },
+  { queued: '待機', running: '実行中', needs_you: '要確認', done: '完了', none: 'なし' },
+)
+
 const BUSY: Status[] = ['queued', 'running', 'applying']
 
-const COLUMNS: { title: string; has: (t: TaskRow) => boolean }[] = [
-  { title: '대기', has: (t) => t.status === 'queued' },
-  { title: '실행 중', has: (t) => t.status === 'running' || t.status === 'applying' },
-  { title: '확인 필요', has: (t) => need(t) !== null && t.status !== 'queued' },
-  { title: '완료', has: (t) => !BUSY.includes(t.status) && need(t) === null },
+const COLUMNS: { title: 'queued' | 'running' | 'needs_you' | 'done'; has: (t: TaskRow) => boolean }[] = [
+  { title: 'queued', has: (t) => t.status === 'queued' },
+  { title: 'running', has: (t) => t.status === 'running' || t.status === 'applying' },
+  { title: 'needs_you', has: (t) => need(t) !== null && t.status !== 'queued' },
+  { title: 'done', has: (t) => !BUSY.includes(t.status) && need(t) === null },
 ]
 
 /** Read-only kanban: the system moves cards, so there is no dragging. */
@@ -22,9 +29,9 @@ export function BoardPage() {
       {COLUMNS.map((col) => {
         const cards = tasks?.filter(col.has) ?? []
         return (
-          <section key={col.title} aria-label={col.title} className="grid content-start gap-2 rounded-xl bg-desk/60 p-2">
+          <section key={col.title} aria-label={tx(col.title)} className="grid content-start gap-2 rounded-xl bg-desk/60 p-2">
             <h2 className="flex items-baseline gap-2 px-2 pt-1 pb-1 font-medium">
-              {col.title} <span className="text-xs text-muted-foreground">{cards.length}</span>
+              {tx(col.title)} <span className="text-xs text-muted-foreground">{cards.length}</span>
             </h2>
             {cards.map((t) => {
               const n = need(t)
@@ -47,7 +54,7 @@ export function BoardPage() {
                 </Link>
               )
             })}
-            {cards.length === 0 && <p className="px-2 pb-2 text-xs text-muted-foreground">없음</p>}
+            {cards.length === 0 && <p className="px-2 pb-2 text-xs text-muted-foreground">{tx('none')}</p>}
           </section>
         )
       })}

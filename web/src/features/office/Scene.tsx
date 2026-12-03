@@ -10,8 +10,9 @@ import { atlas, DENSITY, draw, lookSheet, type Atlas } from './sprites'
 const SPEED = 40 // art px per second
 const LAMP = '#f2c66d'
 /** The icon for what someone is doing, from their activity line (a CLI tool line starts with ▸). */
-function iconOf(activity: string) {
-  if (!activity.startsWith('▸')) return activity === '작업을 나누는 중' ? 'think' : 'bubble'
+function iconOf({ activity, planning }: Working) {
+  if (planning) return 'think'
+  if (!activity.startsWith('▸')) return 'bubble'
   const tool = activity.slice(1).trim().toLowerCase()
   if (/^(\$|bash|shell|run|exec|command)/.test(tool)) return 'run'
   if (/^(edit|write|patch|replace|create|multiedit|apply)/.test(tool)) return 'edit'
@@ -343,7 +344,7 @@ function paint(
       g.beginPath()
       g.roundRect(w.x - 12, bottom - 22, 24, 22, 5)
       g.fill()
-      draw(g, a, iconOf(job.activity), w.x, bottom - 1)
+      draw(g, a, iconOf(job), w.x, bottom - 1)
     }
     g.fillStyle = on ? LAMP : 'rgba(14,19,23,0.85)'
     g.beginPath()

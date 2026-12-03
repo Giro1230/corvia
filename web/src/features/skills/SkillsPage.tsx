@@ -13,6 +13,7 @@ import { useSend } from '@/lib/query'
 import type { Library } from '@/lib/types'
 import { ago, cn } from '@/lib/utils'
 import { useLibrary, useSkill } from './api'
+import { t } from './texts'
 
 const GITHUB_SEARCH = 'https://github.com/search?q=path%3A**%2FSKILL.md&type=code'
 
@@ -31,7 +32,7 @@ export function SkillsPage() {
           name && 'hidden lg:grid',
         )}
       >
-        <h2 className="px-2.5 text-xs font-medium text-muted-foreground">워크스페이스 스킬</h2>
+        <h2 className="px-2.5 text-xs font-medium text-muted-foreground">{t('workspace_skills')}</h2>
         <ul className="grid gap-px">
           {library?.workspace.map((s) => (
             <li key={s.name}>
@@ -42,24 +43,24 @@ export function SkillsPage() {
               >
                 <span className="flex items-center gap-2">
                   <span className="truncate font-medium">{s.name}</span>
-                  {s.source && <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-label="GitHub에서 가져옴" />}
+                  {s.source && <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('from_github')} />}
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">{ago(s.updated_at)}</span>
                 </span>
                 {s.description && <span className="truncate text-xs text-muted-foreground">{s.description}</span>}
               </Link>
             </li>
           ))}
-          {library?.workspace.length === 0 && <li className="px-2.5 text-muted-foreground">아직 없습니다.</li>}
+          {library?.workspace.length === 0 && <li className="px-2.5 text-muted-foreground">{t('none_yet')}</li>}
         </ul>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" asChild>
             <Link to="/skills/new">
-              <Plus /> 새 스킬
+              <Plus /> {t('new_skill')}
             </Link>
           </Button>
           <Button variant="outline" asChild>
             <Link to="/skills/import">
-              <Download /> 가져오기
+              <Download /> {t('import')}
             </Link>
           </Button>
         </div>
@@ -68,7 +69,7 @@ export function SkillsPage() {
       <section className={cn('min-w-0', !name && 'hidden lg:block')}>
         {name && (
           <Link to="/skills" className="flex items-center gap-1.5 px-4 pt-4 text-muted-foreground hover:text-foreground lg:hidden">
-            <ArrowLeft className="size-4" /> 스킬 목록
+            <ArrowLeft className="size-4" /> {t('skill_list')}
           </Link>
         )}
         {name === 'new' ? (
@@ -98,19 +99,21 @@ function Overview({ library }: { library?: Library }) {
     <Page>
       <header className="grid gap-2">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
-          <BookOpen className="size-5 text-muted-foreground" aria-hidden /> 스킬
+          <BookOpen className="size-5 text-muted-foreground" aria-hidden /> {t('skills')}
         </h1>
         <p className="leading-relaxed text-muted-foreground">
-          스킬은 에이전트 프롬프트에 붙는 지침 문서입니다. 팀 화면에서 팀원에게 배정합니다.{' '}
-          <strong className="font-medium text-foreground">워크스페이스 스킬</strong>은 작업과 함께 러너로 보내져 어느 러너에서든 쓸 수
-          있고, <strong className="font-medium text-foreground">러너에 설치된 스킬</strong>은 그 러너에서만 쓸 수 있습니다.
+          {t('intro')}{' '}
+          <strong className="font-medium text-foreground">{t('workspace_skills')}</strong>
+          {t('intro_ws')}
+          <strong className="font-medium text-foreground">{t('installed_skills')}</strong>
+          {t('intro_installed')}
         </p>
       </header>
       <section aria-labelledby="installed-h" className="grid gap-3">
         <h2 id="installed-h" className="flex items-baseline gap-2 font-semibold">
-          러너에 설치된 스킬 {library && <span className="text-xs font-normal text-muted-foreground">{library.installed.length}</span>}
+          {t('installed_skills')} {library && <span className="text-xs font-normal text-muted-foreground">{library.installed.length}</span>}
         </h2>
-        {library?.installed.length === 0 && <Callout>러너가 보고한 스킬이 없습니다.</Callout>}
+        {library?.installed.length === 0 && <Callout>{t('none_reported')}</Callout>}
         <ul className="divide-y rounded-xl border bg-card">
           {library?.installed.map((s) => (
             <li key={`${s.cli}-${s.name}`} className="grid gap-1 px-4 py-3">
@@ -155,31 +158,32 @@ function SkillEditor({ initial }: { initial?: Draft }) {
 
   return (
     <form onSubmit={save} className="grid gap-5">
-      {!initial?.source && <h1 className="text-lg font-semibold">{isNew ? '새 스킬' : d.name}</h1>}
+      {!initial?.source && <h1 className="text-lg font-semibold">{isNew ? t('new_skill') : d.name}</h1>}
       {d.source && (
         <Callout tone="warn">
-          GitHub에서 가져옴:{' '}
+          {t('imported_from')}{' '}
           <a href={d.source} target="_blank" rel="noreferrer noopener" className="break-all">
             {d.source}
           </a>
-          <br />이 내용은 에이전트 프롬프트에 그대로 들어갑니다. 수상한 지시가 없는지 읽어 보고 저장하세요.
+          <br />
+          {t('imported_warn')}
         </Callout>
       )}
       {isNew && (
         <div className="grid gap-2">
           <Label htmlFor="skill-name" className="flex items-baseline gap-2">
-            이름 <span className="text-xs font-normal text-muted-foreground">영문 소문자 · 숫자 · - · _ (나중에 바꿀 수 없음)</span>
+            {t('name')} <span className="text-xs font-normal text-muted-foreground">{t('name_hint')}</span>
           </Label>
           <Input id="skill-name" required pattern="[a-z0-9_\-]{1,64}" value={d.name} onChange={(e) => set({ name: e.target.value })} />
         </div>
       )}
       <div className="grid gap-2">
-        <Label htmlFor="skill-desc">설명</Label>
+        <Label htmlFor="skill-desc">{t('description')}</Label>
         <Input id="skill-desc" maxLength={300} value={d.description} onChange={(e) => set({ description: e.target.value })} />
       </div>
       <div className="grid gap-2">
         <Label htmlFor="skill-body" className="flex items-baseline gap-2">
-          내용 <span className="text-xs font-normal text-muted-foreground">마크다운. 에이전트가 따를 규칙과 순서</span>
+          {t('body')} <span className="text-xs font-normal text-muted-foreground">{t('body_hint')}</span>
         </Label>
         <Textarea
           id="skill-body"
@@ -192,23 +196,23 @@ function SkillEditor({ initial }: { initial?: Draft }) {
       </div>
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={send.isPending}>
-          {isNew ? '만들기' : '저장'}
+          {isNew ? t('create') : t('save')}
         </Button>
         {saved && (
           <span role="status" className="text-xs text-mint">
-            저장됨 · 다음 작업부터 적용
+            {t('saved')}
           </span>
         )}
         {!isNew && (
           <Confirm
-            title={`${d.name} 스킬을 삭제할까요?`}
-            description="이 스킬을 쓰는 팀원은 실행할 때 찾지 못해 실패합니다."
-            action="삭제"
+            title={t('delete_title', { name: d.name })}
+            description={t('delete_desc')}
+            action={t('delete')}
             danger
             onConfirm={() => send.mutate({ method: 'DELETE', path }, { onSuccess: () => navigate('/skills') })}
           >
             <Button type="button" variant="ghost" className="ml-auto text-alarm hover:text-alarm">
-              삭제
+              {t('delete')}
             </Button>
           </Confirm>
         )}
@@ -247,17 +251,17 @@ function Import() {
   return (
     <Page>
       <header className="grid gap-1">
-        <h1 className="text-lg font-semibold">GitHub에서 가져오기</h1>
+        <h1 className="text-lg font-semibold">{t('import_title')}</h1>
         <p className="text-muted-foreground">
-          문서(SKILL.md)만 가져오고 스크립트는 가져오지 않습니다.{' '}
+          {t('import_hint')}{' '}
           <a href={GITHUB_SEARCH} target="_blank" rel="noreferrer noopener" className="text-mint underline underline-offset-2">
-            GitHub에서 스킬 찾아보기
+            {t('browse_github')}
           </a>
         </p>
       </header>
       <form onSubmit={fetchPreview} className="flex gap-2">
         <Label htmlFor="import-url" className="sr-only">
-          SKILL.md 또는 스킬 폴더 주소
+          {t('url_label')}
         </Label>
         <Input
           id="import-url"
@@ -267,7 +271,7 @@ function Import() {
           onChange={(e) => setUrl(e.target.value)}
         />
         <Button type="submit" disabled={busy}>
-          {busy ? '가져오는 중…' : '미리보기'}
+          {busy ? t('fetching') : t('preview')}
         </Button>
       </form>
       <GitHubSearch onPick={pick} busy={busy} />
@@ -315,7 +319,7 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
         <span className="truncate text-xs text-muted-foreground">{h.repo}</span>
       </span>
       <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => onPick(h.url!)}>
-        미리보기
+        {t('preview')}
       </Button>
     </li>
   )
@@ -323,31 +327,33 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
   return (
     <section aria-labelledby="gh-search-h" className="grid gap-3">
       <h2 id="gh-search-h" className="font-medium">
-        GitHub에서 찾기
+        {t('search_title')}
       </h2>
       <form onSubmit={search} className="flex gap-2" role="search">
         <Label htmlFor="gh-q" className="sr-only">
-          찾을 스킬
+          {t('search_label')}
         </Label>
-        <Input id="gh-q" required maxLength={100} value={q} placeholder="예: tdd, code review, pdf" onChange={(e) => setQ(e.target.value)} />
+        <Input id="gh-q" required maxLength={100} value={q} placeholder={t('search_placeholder')} onChange={(e) => setQ(e.target.value)} />
         <Button type="submit" variant="outline" disabled={searching}>
-          <Search /> {searching ? '찾는 중…' : '찾기'}
+          <Search /> {searching ? t('searching') : t('search')}
         </Button>
       </form>
       {error && <Callout tone="error">{error}</Callout>}
       {result && !result.files && !inside && (
         <p className="text-xs text-muted-foreground">
-          저장소를 찾았습니다. 저장소를 열면 안의 SKILL.md를 보여줍니다. 서버에 <code>CORVIA_GITHUB_TOKEN</code>을 설정하면 SKILL.md 파일을 바로 찾습니다.
+          {t('repos_found')}
+          <code>CORVIA_GITHUB_TOKEN</code>
+          {t('token_after')}
         </p>
       )}
-      {result && result.hits.length === 0 && <Callout>찾은 것이 없습니다.</Callout>}
+      {result && result.hits.length === 0 && <Callout>{t('no_results')}</Callout>}
       {inside ? (
         <div className="grid gap-2">
           <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setInside(undefined)}>
             <ArrowLeft /> {inside.repo}
           </Button>
           {inside.files.length === 0 ? (
-            <Callout>이 저장소에는 SKILL.md가 없습니다.</Callout>
+            <Callout>{t('no_skill_md')}</Callout>
           ) : (
             <ul className="divide-y rounded-xl border bg-card">{inside.files.map(fileRow)}</ul>
           )}
@@ -365,14 +371,14 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
                         <span className="truncate font-medium">{h.repo}</span>
                         {h.stars !== undefined && (
                           <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
-                            <Star className="size-3" aria-label="별" /> {h.stars}
+                            <Star className="size-3" aria-label={t('stars')} /> {h.stars}
                           </span>
                         )}
                       </span>
                       {h.description && <span className="truncate text-xs text-muted-foreground">{h.description}</span>}
                     </span>
                     <Button type="button" size="xs" variant="outline" disabled={searching} onClick={() => open(h.repo)}>
-                      <FolderSearch /> 열기
+                      <FolderSearch /> {t('open')}
                     </Button>
                   </li>
                 ))}

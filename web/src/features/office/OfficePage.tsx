@@ -6,6 +6,7 @@ import { Callout } from '@/components/Callout'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn, firstLine } from '@/lib/utils'
 import { useActivity, type Working } from './api'
+import { t } from './texts'
 
 const Scene = lazy(() => import('./Scene'))
 
@@ -19,7 +20,7 @@ export function OfficePage() {
   const busy = new Map<string, Working>()
   for (const w of a.working) if (!busy.has(w.agent)) busy.set(w.agent, w)
   const resting = a.agents.filter((x) => !busy.has(x.name))
-  const summary = busy.size === 0 ? `${office.name}: 모두 쉬는 중` : `${office.name}: ${[...busy.keys()].join(', ')} 일하는 중`
+  const summary = busy.size === 0 ? t('summaryIdle', { office: office.name }) : t('summaryBusy', { office: office.name, names: [...busy.keys()].join(', ') })
   const cliOf = (name: string) => a.agents.find((x) => x.name === name)?.cli
   const open = (name: string) => {
     const w = busy.get(name)
@@ -37,7 +38,7 @@ export function OfficePage() {
       <aside className="grid content-start gap-4">
         {(offices?.length ?? 0) > 1 ? (
           <Select value={office.id} onValueChange={chooseOffice}>
-            <SelectTrigger aria-label="오피스" className="h-auto w-full py-2 text-base font-semibold">
+            <SelectTrigger aria-label={t('office')} className="h-auto w-full py-2 text-base font-semibold">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -52,16 +53,16 @@ export function OfficePage() {
           <h1 className="text-lg font-semibold">{office.name}</h1>
         )}
         <p className="text-muted-foreground">
-          {a.agents.length}명 중 <span className={cn(busy.size > 0 && 'text-lamp')}>{busy.size}명 일하는 중</span>
-          {a.queued > 0 && `, 대기 중인 작업 ${a.queued}개`}
+          {t('ofTotal', { n: a.agents.length })} <span className={cn(busy.size > 0 && 'text-lamp')}>{t('busyN', { n: busy.size })}</span>
+          {a.queued > 0 && t('queuedN', { n: a.queued })}
         </p>
 
         {a.working.length === 0 ? (
           <Callout>
-            지금은 모두 쉬고 있습니다. <Link to="/">작업을 맡기면</Link> 맡은 팀원이 자기 책상으로 가서 앉습니다.
+            {t('allResting')} <Link to="/">{t('assignLink')}</Link>{t('afterAssign')}
           </Callout>
         ) : (
-          <ul className="grid gap-2" aria-label="지금 하는 일">
+          <ul className="grid gap-2" aria-label={t('nowDoing')}>
             {a.working.map((w) => (
               <li key={`${w.task_id}-${w.agent}`} className="grid gap-1.5 rounded-xl border border-lamp/25 bg-card p-3">
                 <span className="flex items-center gap-2">
@@ -80,7 +81,7 @@ export function OfficePage() {
         {resting.length > 0 && (
           <section className="grid gap-2" aria-labelledby="resting">
             <h2 id="resting" className="text-xs text-muted-foreground">
-              쉬는 중
+              {t('resting')}
             </h2>
             <ul className="flex flex-wrap gap-1.5">
               {resting.map((x) => (

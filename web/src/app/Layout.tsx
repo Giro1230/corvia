@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { LangSelect } from '@/components/LangSelect'
 import { Wordmark } from '@/components/Wordmark'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -24,17 +25,18 @@ import { queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
 import { need } from '@/features/inbox/need'
 import { useWorkspace } from './workspace'
+import { t } from './texts'
 
-type Item = { to: string; label: string; icon: LucideIcon; also?: string }
+type Item = { to: string; label: 'tasks' | 'office' | 'board' | 'inbox' | 'team' | 'skills' | 'settings'; icon: LucideIcon; also?: string }
 
 const NAV: Item[] = [
-  { to: '/', label: '작업', icon: ListTodo, also: '/tasks' },
-  { to: '/office', label: '오피스', icon: LampDesk },
-  { to: '/board', label: '보드', icon: Columns3 },
-  { to: '/inbox', label: '수신함', icon: Inbox },
-  { to: '/team', label: '팀', icon: Users },
-  { to: '/skills', label: '스킬', icon: BookOpen },
-  { to: '/settings', label: '설정', icon: Settings },
+  { to: '/', label: 'tasks', icon: ListTodo, also: '/tasks' },
+  { to: '/office', label: 'office', icon: LampDesk },
+  { to: '/board', label: 'board', icon: Columns3 },
+  { to: '/inbox', label: 'inbox', icon: Inbox },
+  { to: '/team', label: 'team', icon: Users },
+  { to: '/skills', label: 'skills', icon: BookOpen },
+  { to: '/settings', label: 'settings', icon: Settings },
 ]
 
 const isActive = (path: string, { to, also }: Item) =>
@@ -53,7 +55,7 @@ export function Layout() {
         href="#main"
         className="sr-only z-50 rounded-md bg-mint px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
-        본문으로 건너뛰기
+        {t('skip')}
       </a>
       <aside className="sticky top-0 hidden h-svh border-r bg-desk/50 md:block">
         <Sidebar />
@@ -62,7 +64,7 @@ export function Layout() {
         <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b bg-background/90 px-2 backdrop-blur md:hidden">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="메뉴 열기">
+              <Button variant="ghost" size="icon" aria-label={t('openMenu')}>
                 <Menu />
               </Button>
             </SheetTrigger>
@@ -76,7 +78,7 @@ export function Layout() {
                 ;(panel.querySelector<HTMLElement>('nav [aria-current="page"]') ?? panel.querySelector<HTMLElement>('nav a'))?.focus()
               }}
             >
-              <SheetTitle className="sr-only">{ws.name} 메뉴</SheetTitle>
+              <SheetTitle className="sr-only">{t('menu', { ws: ws.name })}</SheetTitle>
               <Sidebar onNavigate={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
@@ -84,7 +86,7 @@ export function Layout() {
           <span className="flex-1" />
           {waiting > 0 && (
             <Button asChild variant="ghost" size="sm">
-              <Link to="/inbox" aria-label={`수신함, 처리할 일 ${waiting}개`}>
+              <Link to="/inbox" aria-label={t('inboxWaiting', { n: waiting })}>
                 <Inbox />
                 <Count n={waiting} />
               </Link>
@@ -129,7 +131,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Wordmark className="text-base" />
         {me.workspaces.length > 1 ? (
           <Select value={ws.id} onValueChange={chooseWorkspace}>
-            <SelectTrigger size="sm" aria-label="워크스페이스" className="ml-[10px] h-7 w-[calc(100%-10px)] border-0 px-2 text-xs text-muted-foreground shadow-none">
+            <SelectTrigger size="sm" aria-label={t('workspace')} className="ml-[10px] h-7 w-[calc(100%-10px)] border-0 px-2 text-xs text-muted-foreground shadow-none">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -145,7 +147,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
 
-      <nav aria-label="메인" className="grid gap-0.5">
+      <nav aria-label={t('main')} className="grid gap-0.5">
         {NAV.map((item) => {
           const active = isActive(pathname, item)
           const Icon = item.icon
@@ -161,9 +163,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               )}
             >
               <Icon className="size-4 shrink-0" aria-hidden />
-              <span className="flex-1">{item.label}</span>
+              <span className="flex-1">{t(item.label)}</span>
               {item.to === '/' && running > 0 && (
-                <span className="flex items-center gap-1.5 text-xs text-lamp" aria-label={`${running}개 실행 중`}>
+                <span className="flex items-center gap-1.5 text-xs text-lamp" aria-label={t('running', { n: running })}>
                   <span className="size-1.5 animate-lamp rounded-full bg-lamp" aria-hidden />
                   {running}
                 </span>
@@ -184,17 +186,18 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             aria-hidden
             className={cn('size-2 rounded-full', online ? 'bg-mint' : online === 0 ? 'bg-alarm' : 'bg-line')}
           />
-          {online === undefined ? '러너 확인 중' : online ? `러너 ${online}개 연결됨` : '연결된 러너 없음'}
+          {online === undefined ? t('runnersChecking') : online ? t('runnersOnline', { n: online }) : t('runnersNone')}
         </Link>
         <div className="flex items-center gap-2 px-2.5">
           <span className="flex-1 truncate text-sm">{me.name}</span>
+          <LangSelect />
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={logout} aria-label="로그아웃">
+              <Button variant="ghost" size="icon-sm" onClick={logout} aria-label={t('logout')}>
                 <LogOut />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>로그아웃</TooltipContent>
+            <TooltipContent>{t('logout')}</TooltipContent>
           </Tooltip>
         </div>
       </div>

@@ -19,6 +19,7 @@ import { api } from '@/lib/api'
 import { useSend } from '@/lib/query'
 import { cn } from '@/lib/utils'
 import { usePresets } from './api'
+import { t } from './texts'
 
 type Mode = 'new' | 'copy' | 'rename' | 'delete' | null
 
@@ -59,45 +60,45 @@ export function OfficeBar() {
   return (
     <div className="flex items-center gap-1.5">
       <Select value={office?.id} onValueChange={(id) => (chooseOffice(id), navigate('/team'))}>
-        <SelectTrigger aria-label="편집할 오피스" className="min-w-0 flex-1 font-semibold">
-          <SelectValue placeholder="오피스" />
+        <SelectTrigger aria-label={t('officeSelect')} className="min-w-0 flex-1 font-semibold">
+          <SelectValue placeholder={t('office')} />
         </SelectTrigger>
         <SelectContent>
           {offices?.map((o) => (
             <SelectItem key={o.id} value={o.id}>
-              {o.name} <span className="text-muted-foreground">{o.agents}명</span>
+              {o.name} <span className="text-muted-foreground">{t('members', { n: o.agents })}</span>
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="오피스 메뉴">
+          <Button variant="outline" size="icon" aria-label={t('officeMenu')}>
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem onSelect={() => setMode('new')}>
-            <Plus /> 새 오피스
+            <Plus /> {t('newOffice')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setMode('copy')}>
-            <Copy /> 복제
+            <Copy /> {t('duplicate')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setMode('rename')}>
-            <Pencil /> 이름 바꾸기
+            <Pencil /> {t('rename')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={exportOffice}>
-            <Download /> 내보내기
+            <Download /> {t('export')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => file.current?.click()}>
-            <Upload /> 가져오기
+            <Upload /> {t('import')}
           </DropdownMenuItem>
           {(offices?.length ?? 0) > 1 && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => setMode('delete')}>
-                <Trash2 /> 삭제
+                <Trash2 /> {t('delete')}
               </DropdownMenuItem>
             </>
           )}
@@ -135,9 +136,9 @@ export function OfficeBar() {
         <Confirm
           open={mode === 'delete'}
           onOpenChange={(o) => !o && setMode(null)}
-          title={`${office.name}을(를) 삭제할까요?`}
-          description="오피스와 팀원 설정이 삭제됩니다. 지난 작업 기록은 남습니다."
-          action="삭제"
+          title={t('deleteTitle', { name: office.name })}
+          description={t('officeDeleteDesc')}
+          action={t('delete')}
           danger
           onConfirm={() =>
             send.mutate(
@@ -164,13 +165,13 @@ function OfficeDialog({
 }) {
   const { office } = useWorkspace()
   const { data: presets } = usePresets()
-  const [name, setName] = useState(mode === 'rename' ? (office?.name ?? '') : mode === 'copy' ? `${office?.name} 복사본` : '')
+  const [name, setName] = useState(mode === 'rename' ? (office?.name ?? '') : mode === 'copy' ? t('copyName', { name: office?.name ?? '' }) : '')
   const [from, setFrom] = useState(mode === 'copy' ? `copy:${office?.id}` : 'preset:dev')
   const submit = (e: FormEvent) => {
     e.preventDefault()
     onSubmit(name.trim(), from)
   }
-  const title = mode === 'rename' ? '오피스 이름 바꾸기' : mode === 'copy' ? `${office?.name} 복제` : '새 오피스'
+  const title = mode === 'rename' ? t('renameOffice') : mode === 'copy' ? t('duplicateOffice', { name: office?.name ?? '' }) : t('newOffice')
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -178,33 +179,33 @@ function OfficeDialog({
         <form onSubmit={submit} className="grid gap-5">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            {mode === 'new' && <DialogDescription>오피스는 하나의 팀입니다. 프리셋으로 시작하고 팀 화면에서 바꿀 수 있습니다.</DialogDescription>}
+            {mode === 'new' && <DialogDescription>{t('newOfficeDesc')}</DialogDescription>}
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="office-name">이름</Label>
+            <Label htmlFor="office-name">{t('name')}</Label>
             <Input id="office-name" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </div>
           {mode === 'new' && (
             <div className="grid gap-2">
-              <Label>팀 구성</Label>
-              <div className="grid gap-2" role="radiogroup" aria-label="팀 구성">
+              <Label>{t('teamSetup')}</Label>
+              <div className="grid gap-2" role="radiogroup" aria-label={t('teamSetup')}>
                 {presets?.map((p) => (
                   <Choice key={p.key} value={`preset:${p.key}`} from={from} setFrom={setFrom} title={p.name}>
                     {p.description} · {p.agents.join(', ')}
                   </Choice>
                 ))}
-                <Choice value="empty:" from={from} setFrom={setFrom} title="빈 오피스">
-                  orchestrator만 두고 직접 채웁니다
+                <Choice value="empty:" from={from} setFrom={setFrom} title={t('emptyOffice')}>
+                  {t('emptyOfficeDesc')}
                 </Choice>
               </div>
             </div>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              취소
+              {t('cancel')}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {mode === 'rename' ? '저장' : '만들기'}
+              {mode === 'rename' ? t('save') : t('create')}
             </Button>
           </DialogFooter>
         </form>

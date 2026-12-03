@@ -92,7 +92,14 @@ async fn list(State(st): State<AppState>, m: Member) -> Result<Json<Library>, Ap
 }
 
 fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "스킬을 찾을 수 없습니다")
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        &tr!(
+            "스킬을 찾을 수 없습니다",
+            "Skill not found",
+            "スキルが見つかりません"
+        ),
+    )
 }
 
 async fn one(
@@ -128,12 +135,20 @@ fn validate(mut i: Input) -> Result<Input, ApiError> {
     let bad = |m: &str| ApiError::new(StatusCode::BAD_REQUEST, m);
     i.name = i.name.trim().to_string();
     if !slug_ok(&i.name, 64, "") || i.name == "import" {
-        return Err(bad("스킬 이름은 영문 소문자 · 숫자 · - · _ 로 64자 이내"));
+        return Err(bad(&tr!(
+            "스킬 이름은 영문 소문자 · 숫자 · - · _ 로 64자 이내",
+            "Skill name must be up to 64 lowercase letters, digits, - or _",
+            "スキル名は英小文字・数字・-・_ で64文字以内にしてください"
+        )));
     }
     i.description = i.description.trim().chars().take(300).collect();
     i.body = i.body.trim().to_string();
     if i.body.is_empty() || i.body.chars().count() > MAX_BODY {
-        return Err(bad("스킬 내용은 1~50000자"));
+        return Err(bad(&tr!(
+            "스킬 내용은 1~50000자",
+            "Skill content must be 1–50000 characters",
+            "スキルの内容は1〜50000文字にしてください"
+        )));
     }
     i.source = i
         .source
@@ -156,9 +171,16 @@ async fn create(
         .execute(&st.db)
         .await;
     match res {
-        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => Err(
-            ApiError::new(StatusCode::CONFLICT, "같은 이름의 스킬이 이미 있습니다"),
-        ),
+        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => {
+            Err(ApiError::new(
+                StatusCode::CONFLICT,
+                &tr!(
+                    "같은 이름의 스킬이 이미 있습니다",
+                    "A skill with this name already exists",
+                    "同じ名前のスキルがすでにあります"
+                ),
+            ))
+        }
         r => r.map(|_| StatusCode::CREATED).map_err(Into::into),
     }
 }
@@ -217,7 +239,11 @@ pub fn raw_url(url: &str) -> Result<String, String> {
         let parts: Vec<&str> = p.split('/').collect();
         // owner/repo/(blob|tree)/ref[/path...]
         if parts.len() < 4 || !matches!(parts[2], "blob" | "tree") {
-            return Err("파일이나 폴더 주소를 넣으세요 (…/blob/… 또는 …/tree/…)".into());
+            return Err(tr!(
+                "파일이나 폴더 주소를 넣으세요 (…/blob/… 또는 …/tree/…)",
+                "Enter a file or folder URL (…/blob/… or …/tree/…)",
+                "ファイルまたはフォルダのURLを入力してください(…/blob/… または …/tree/…)"
+            ));
         }
         let mut path = [&parts[..2], &parts[3..]].concat().join("/");
         if parts[2] == "tree" || !path.ends_with(".md") {
@@ -225,7 +251,7 @@ pub fn raw_url(url: &str) -> Result<String, String> {
         }
         path
     } else {
-        return Err("GitHub 주소(https://github.com/… 또는 https://raw.githubusercontent.com/…)만 가져올 수 있습니다".into());
+        return Err(tr!("GitHub 주소(https://github.com/… 또는 https://raw.githubusercontent.com/…)만 가져올 수 있습니다", "Only GitHub URLs (https://github.com/… or https://raw.githubusercontent.com/…) can be imported", "インポートできるのは GitHub のURL(https://github.com/… または https://raw.githubusercontent.com/…)のみです"));
     };
     let segments: Vec<&str> = path.split('/').collect();
     let safe = segments.len() >= 4
@@ -237,7 +263,11 @@ pub fn raw_url(url: &str) -> Result<String, String> {
             .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
         && path.ends_with(".md");
     if !safe {
-        return Err("지원하지 않는 GitHub 주소입니다".into());
+        return Err(tr!(
+            "지원하지 않는 GitHub 주소입니다",
+            "This GitHub URL isn't supported",
+            "この GitHub のURLには対応していません"
+        ));
     }
     Ok(format!("https://raw.githubusercontent.com/{path}"))
 }
@@ -268,25 +298,39 @@ async fn import(_m: Member, Json(req): Json<ImportReq>) -> Result<Json<Preview>,
         .user_agent("corvia")
         .build()
         .map_err(|e| bad(e.to_string()))?;
-    let mut res = client
-        .get(&source)
-        .send()
-        .await
-        .map_err(|e| bad(format!("가져오기 실패: {e}")))?;
+    let mut res = client.get(&source).send().await.map_err(|e| {
+        bad(tr!(
+            "가져오기 실패: {e}",
+            "Import failed: {e}",
+            "インポートに失敗しました: {e}"
+        ))
+    })?;
     if !res.status().is_success() {
-        return Err(bad(format!(
-            "가져오기 실패: HTTP {} ({source})",
-            res.status()
+        let status = res.status();
+        return Err(bad(tr!(
+            "가져오기 실패: HTTP {status} ({source})",
+            "Import failed: HTTP {status} ({source})",
+            "インポートに失敗しました: HTTP {status} ({source})"
         )));
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| bad(e.to_string()))? {
         bytes.extend_from_slice(&chunk);
         if bytes.len() > MAX_FETCH {
-            return Err(bad("파일이 너무 큽니다 (200KB 초과)".into()));
+            return Err(bad(tr!(
+                "파일이 너무 큽니다 (200KB 초과)",
+                "File is too large (over 200KB)",
+                "ファイルが大きすぎます(200KB超)"
+            )));
         }
     }
-    let text = String::from_utf8(bytes).map_err(|_| bad("텍스트 파일이 아닙니다".into()))?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        bad(tr!(
+            "텍스트 파일이 아닙니다",
+            "Not a text file",
+            "テキストファイルではありません"
+        ))
+    })?;
     let (kv, body) = frontmatter(&text).unwrap_or_default();
     let body = if kv.is_empty() {
         text.trim().to_string()
@@ -377,26 +421,33 @@ async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
     if let Some(t) = token() {
         req = req.bearer_auth(t);
     }
-    let mut res = req
-        .send()
-        .await
-        .map_err(|e| bad(format!("GitHub 연결 실패: {e}")))?;
+    let mut res = req.send().await.map_err(|e| {
+        bad(tr!(
+            "GitHub 연결 실패: {e}",
+            "Couldn't connect to GitHub: {e}",
+            "GitHub に接続できませんでした: {e}"
+        ))
+    })?;
     match res.status().as_u16() {
         200 => {}
         403 | 429 => {
             return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
-                "GitHub 요청 한도에 걸렸습니다. 잠시 뒤에 다시 하거나, 서버에 CORVIA_GITHUB_TOKEN을 설정하세요",
+                &tr!("GitHub 요청 한도에 걸렸습니다. 잠시 뒤에 다시 하거나, 서버에 CORVIA_GITHUB_TOKEN을 설정하세요", "Hit the GitHub rate limit. Try again later, or set CORVIA_GITHUB_TOKEN on the server", "GitHub のリクエスト上限に達しました。しばらくしてからもう一度試すか、サーバーに CORVIA_GITHUB_TOKEN を設定してください"),
             ))
         }
-        404 => return Err(ApiError::new(StatusCode::NOT_FOUND, "GitHub에서 찾을 수 없습니다")),
-        s => return Err(bad(format!("GitHub 응답 HTTP {s}"))),
+        404 => return Err(ApiError::new(StatusCode::NOT_FOUND, &tr!("GitHub에서 찾을 수 없습니다", "Not found on GitHub", "GitHub で見つかりません"))),
+        s => return Err(bad(tr!("GitHub 응답 HTTP {s}", "GitHub responded HTTP {s}", "GitHub の応答 HTTP {s}"))),
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| bad(e.to_string()))? {
         bytes.extend_from_slice(&chunk);
         if bytes.len() > 5_000_000 {
-            return Err(bad("GitHub 응답이 너무 큽니다".into()));
+            return Err(bad(tr!(
+                "GitHub 응답이 너무 큽니다",
+                "GitHub response is too large",
+                "GitHub の応答が大きすぎます"
+            )));
         }
     }
     serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))
@@ -425,7 +476,14 @@ fn token() -> Option<String> {
 async fn search(_m: Member, Query(q): Query<SearchQ>) -> Result<Json<Value>, ApiError> {
     let q = q.q.trim();
     if q.is_empty() || q.chars().count() > 100 {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "검색어는 1~100자"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            &tr!(
+                "검색어는 1~100자",
+                "Search must be 1–100 characters",
+                "検索語は1〜100文字にしてください"
+            ),
+        ));
     }
     let code = token().is_some();
     let hits = if code {
@@ -455,7 +513,11 @@ async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>
     if !repo_ok(&q.repo) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "저장소는 owner/name 형식",
+            &tr!(
+                "저장소는 owner/name 형식",
+                "Repository must be in owner/name form",
+                "リポジトリは owner/name の形式にしてください"
+            ),
         ));
     }
     // the server's token may see private repositories; members only get public ones
@@ -463,7 +525,11 @@ async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>
     if info["private"] != Value::Bool(false) {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
-            "GitHub에서 찾을 수 없습니다",
+            &tr!(
+                "GitHub에서 찾을 수 없습니다",
+                "Not found on GitHub",
+                "GitHub で見つかりません"
+            ),
         ));
     }
     let v = github(

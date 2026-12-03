@@ -11,6 +11,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
+import { t } from './texts'
 
 /** Wraps a button that does something hard to undo: it asks first.
  *  Without children it is opened from code (`open` / `onOpenChange`), e.g. from a menu item. */
@@ -42,7 +43,7 @@ export function Confirm({
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>취소</AlertDialogCancel>
+          <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
           <AlertDialogAction
             className={danger ? buttonVariants({ variant: 'destructive' }) : undefined}
             onClick={onConfirm}

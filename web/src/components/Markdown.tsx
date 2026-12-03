@@ -4,6 +4,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { t } from './texts'
 
 const FOLD_LINES = 30
 
@@ -30,7 +31,7 @@ export default function Markdown({ text }: { text: string }) {
           components={{
             img: ({ src, alt }) => (
               <a href={typeof src === 'string' ? src : undefined} target="_blank" rel="noreferrer noopener">
-                [이미지{alt ? `: ${alt}` : ''}]
+                [{t('image')}{alt ? `: ${alt}` : ''}]
               </a>
             ),
             a: ({ href, children }) => (
@@ -45,7 +46,7 @@ export default function Markdown({ text }: { text: string }) {
       </div>
       {long && (
         <Button variant="outline" size="xs" className="mt-2" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? '접기' : `펼치기 (${lines}줄)`}
+          {open ? t('fold') : t('unfold', { n: lines })}
         </Button>
       )}
     </div>

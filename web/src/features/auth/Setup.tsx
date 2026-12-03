@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import { AuthForm, Field } from './AuthForm'
+import { t } from './texts'
 
 /** First run: the admin account and first workspace. Needs the token from the server log. */
 export function Setup() {
@@ -9,15 +10,15 @@ export function Setup() {
     history.replaceState(null, '', '/') // drop the token from the address bar
   }
   return (
-    <AuthForm title="Corvia 시작하기" intro="관리자 계정과 첫 워크스페이스를 만듭니다." submit="만들기" send={send}>
-      <Field label="이름" name="name" autoComplete="name" autoFocus />
-      <Field label="이메일" name="email" type="email" autoComplete="email" />
-      <Field label="비밀번호" hint="8자 이상" name="password" type="password" minLength={8} autoComplete="new-password" />
-      <Field label="워크스페이스 이름" name="workspace" defaultValue="My Corvia" />
+    <AuthForm title={t('setupTitle')} intro={t('setupIntro')} submit={t('create')} send={send}>
+      <Field label={t('name')} name="name" autoComplete="name" autoFocus />
+      <Field label={t('email')} name="email" type="email" autoComplete="email" />
+      <Field label={t('password')} hint={t('min8')} name="password" type="password" minLength={8} autoComplete="new-password" />
+      <Field label={t('workspaceName')} name="workspace" defaultValue="My Corvia" />
       {urlToken ? (
         <input type="hidden" name="token" value={urlToken} />
       ) : (
-        <Field label="설정 토큰" hint="서버 로그의 first-run setup 줄에 있습니다." name="token" autoComplete="off" />
+        <Field label={t('setupToken')} hint={t('setupTokenHint')} name="token" autoComplete="off" />
       )}
     </AuthForm>
   )

@@ -1,4 +1,6 @@
 //! Corvia server: REST API + static web. AGPL-3.0-only.
+#[macro_use]
+mod i18n; // first, so tr! is visible in every module below
 mod agents;
 mod api;
 mod audit;
@@ -127,7 +129,8 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     audit::record,
-                )),
+                ))
+                .layer(axum::middleware::from_fn(i18n::scope)),
         )
         .fallback_service(spa)
         .layer(SetResponseHeaderLayer::overriding(
@@ -178,7 +181,11 @@ impl From<sqlx::Error> for ApiError {
         eprintln!("db error: {e}");
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "서버 오류가 발생했습니다",
+            &tr!(
+                "서버 오류가 발생했습니다",
+                "Something went wrong on the server",
+                "サーバーでエラーが発生しました"
+            ),
         )
     }
 }

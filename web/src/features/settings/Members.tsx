@@ -7,10 +7,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useApi, useSend, invalidate } from '@/lib/query'
 import { ago } from '@/lib/utils'
 import { Command } from './Command'
+import { t } from './texts'
 
 type MemberRow = { id: string; name: string; email: string; role: string; joined_at: number }
 type InviteRow = { id: string; role: string; created_by: string | null; expires_at: number }
-const ROLE: Record<string, string> = { owner: '소유자', member: '멤버' }
+const role = (r: string) => (r === 'owner' || r === 'member' ? t(r) : r)
 
 /** Who is in the workspace. Owners invite with a link, change roles and remove people; anyone can leave. */
 export function Members() {
@@ -39,23 +40,23 @@ export function Members() {
     <section aria-labelledby="members-h" className="grid gap-3">
       <header className="flex flex-wrap items-center gap-2">
         <h2 id="members-h" className="flex-1 text-lg font-semibold">
-          멤버 {members && <span className="text-sm font-normal text-muted-foreground">{members.length}</span>}
+          {t('members')} {members && <span className="text-sm font-normal text-muted-foreground">{members.length}</span>}
         </h2>
         {isOwner && (
           <>
             <Button variant="outline" size="sm" onClick={() => make.mutate({ method: 'POST', path: `${base}/invites`, body: { role: 'member' } })} disabled={make.isPending}>
-              <Link2 /> 멤버 초대 링크
+              <Link2 /> {t('inviteMember')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => make.mutate({ method: 'POST', path: `${base}/invites`, body: { role: 'owner' } })} disabled={make.isPending}>
-              소유자로 초대
+              {t('inviteOwner')}
             </Button>
           </>
         )}
       </header>
       {link && (
         <div className="grid gap-2 rounded-xl border border-mint/40 bg-mint/5 p-4">
-          <p>이 링크를 초대할 사람에게 보내세요. 한 번만, 7일 동안 쓸 수 있고, 지금만 보입니다.</p>
-          <Command text={link} label="초대 링크 복사" />
+          <p>{t('inviteSend')}</p>
+          <Command text={link} label={t('copyInvite')} />
         </div>
       )}
       <ul className="divide-y rounded-xl border bg-card">
@@ -66,41 +67,41 @@ export function Members() {
               <span className="grid min-w-0 flex-1">
                 <span className="truncate font-medium">
                   {m.name}
-                  {you && <span className="text-xs font-normal text-muted-foreground"> (나)</span>}
+                  {you && <span className="text-xs font-normal text-muted-foreground">{t('you')}</span>}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {m.email} · {ago(m.joined_at)} 합류
+                  {m.email} · {t('joined', { when: ago(m.joined_at) })}
                 </span>
               </span>
               {isOwner ? (
                 <Select value={m.role} onValueChange={(role) => send.mutate({ method: 'PUT', path: `${base}/members/${m.id}`, body: { role } })}>
-                  <SelectTrigger size="sm" aria-label={`${m.name} 역할`} className="w-24">
+                  <SelectTrigger size="sm" aria-label={t('roleOf', { name: m.name })} className="w-24">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="owner">소유자</SelectItem>
-                    <SelectItem value="member">멤버</SelectItem>
+                    <SelectItem value="owner">{t('owner')}</SelectItem>
+                    <SelectItem value="member">{t('member')}</SelectItem>
                   </SelectContent>
                 </Select>
               ) : (
-                <span className="text-xs text-muted-foreground">{ROLE[m.role] ?? m.role}</span>
+                <span className="text-xs text-muted-foreground">{role(m.role)}</span>
               )}
               {you ? (
-                <Confirm title={`${ws.name}에서 나갈까요?`} description="다시 들어오려면 초대 링크가 필요합니다." action="나가기" danger onConfirm={leave}>
-                  <Button variant="ghost" size="icon-sm" aria-label="워크스페이스에서 나가기" className="text-muted-foreground hover:text-alarm">
+                <Confirm title={t('leaveTitle', { ws: ws.name })} description={t('leaveDesc')} action={t('leave')} danger onConfirm={leave}>
+                  <Button variant="ghost" size="icon-sm" aria-label={t('leaveAria')} className="text-muted-foreground hover:text-alarm">
                     <LogOut />
                   </Button>
                 </Confirm>
               ) : (
                 isOwner && (
                   <Confirm
-                    title={`${m.name}을(를) 내보낼까요?`}
-                    description="이 워크스페이스의 작업 · 팀 · 러너에 더는 접근하지 못합니다. 남긴 작업 기록은 그대로입니다."
-                    action="내보내기"
+                    title={t('removeMemberTitle', { name: m.name })}
+                    description={t('removeMemberDesc')}
+                    action={t('removeMember')}
                     danger
                     onConfirm={() => send.mutate({ method: 'DELETE', path: `${base}/members/${m.id}` })}
                   >
-                    <Button variant="ghost" size="icon-sm" aria-label={`${m.name} 내보내기`} className="text-muted-foreground hover:text-alarm">
+                    <Button variant="ghost" size="icon-sm" aria-label={t('removeMemberAria', { name: m.name })} className="text-muted-foreground hover:text-alarm">
                       <Trash2 />
                     </Button>
                   </Confirm>
@@ -112,16 +113,16 @@ export function Members() {
       </ul>
       {isOwner && invites && invites.length > 0 && (
         <div className="grid gap-2">
-          <h3 className="text-sm font-medium text-muted-foreground">아직 안 쓴 초대 링크</h3>
+          <h3 className="text-sm font-medium text-muted-foreground">{t('pendingInvites')}</h3>
           <ul className="divide-y rounded-xl border bg-card">
             {invites.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="flex-1">
-                  {ROLE[i.role] ?? i.role} 초대{i.created_by && ` · ${i.created_by}`} ·{' '}
-                  <span className="text-muted-foreground">{new Date(i.expires_at * 1000).toLocaleDateString()}까지</span>
+                  {t('inviteOf', { role: role(i.role) })}{i.created_by && ` · ${i.created_by}`} ·{' '}
+                  <span className="text-muted-foreground">{t('until', { date: new Date(i.expires_at * 1000).toLocaleDateString() })}</span>
                 </span>
                 <Button variant="ghost" size="xs" onClick={() => send.mutate({ method: 'DELETE', path: `${base}/invites/${i.id}` })}>
-                  취소
+                  {t('cancel')}
                 </Button>
               </li>
             ))}

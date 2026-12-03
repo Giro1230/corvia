@@ -1,13 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
+import { LangSelect } from '@/components/LangSelect'
 import { Wordmark } from '@/components/Wordmark'
 import { Button } from '@/components/ui/button'
 import { api, errorText } from '@/lib/api'
 import { invalidate, useApi } from '@/lib/query'
 import type { Me } from '@/lib/types'
 import { AuthForm, Field } from './AuthForm'
+import { t } from './texts'
 
-const ROLE = { owner: '소유자', member: '멤버' } as Record<string, string>
 
 /** An invite link: join with the account you are logged in with, or make one. */
 export function Invite() {
@@ -24,21 +25,22 @@ export function Invite() {
     },
   })
 
-  if (invite.error) return <Notice title="초대 링크를 쓸 수 없습니다" text={errorText(invite.error)} />
+  if (invite.error) return <Notice title={t('inviteBroken')} text={errorText(invite.error)} />
   if (!invite.data || me.isPending) return null
-  const what = `${invite.data.workspace} 워크스페이스에 ${ROLE[invite.data.role] ?? invite.data.role}로 초대받았습니다.`
+  const role = invite.data.role === 'owner' || invite.data.role === 'member' ? t(invite.data.role) : invite.data.role
+  const what = t('invited', { ws: invite.data.workspace, role })
 
   if (me.data)
     return (
-      <Notice title="초대" text={what}>
-        <p className="text-muted-foreground">{me.data.email} 계정으로 들어갑니다.</p>
+      <Notice title={t('invite')} text={what}>
+        <p className="text-muted-foreground">{t('asAccount', { email: me.data.email })}</p>
         {join.error && (
           <p role="alert" className="text-alarm">
             {errorText(join.error)}
           </p>
         )}
         <Button size="lg" onClick={() => join.mutate()} disabled={join.isPending}>
-          들어가기
+          {t('join')}
         </Button>
       </Notice>
     )
@@ -49,21 +51,21 @@ export function Invite() {
   }
   return (
     <AuthForm
-      title="초대"
+      title={t('invite')}
       intro={
         <>
-          {what} 계정을 만드세요.{' '}
+          {what} {t('makeAccount')}{' '}
           <Link to="/login" state={{ from: `/invite/${token}` }} className="text-mint underline underline-offset-2">
-            이미 계정이 있으면 로그인
+            {t('haveAccount')}
           </Link>
         </>
       }
-      submit="계정 만들고 들어가기"
+      submit={t('signupJoin')}
       send={signup}
     >
-      <Field label="이름" name="name" autoComplete="name" autoFocus />
-      <Field label="이메일" name="email" type="email" autoComplete="email" />
-      <Field label="비밀번호" hint="8자 이상" name="password" type="password" minLength={8} autoComplete="new-password" />
+      <Field label={t('name')} name="name" autoComplete="name" autoFocus />
+      <Field label={t('email')} name="email" type="email" autoComplete="email" />
+      <Field label={t('password')} hint={t('min8')} name="password" type="password" minLength={8} autoComplete="new-password" />
     </AuthForm>
   )
 }
@@ -72,7 +74,10 @@ function Notice({ title, text, children }: { title: string; text: string; childr
   return (
     <main className="grid min-h-svh place-items-center px-4 py-12">
       <div className="grid w-full max-w-sm gap-5">
-        <Wordmark className="text-lg" />
+        <div className="flex items-center justify-between">
+          <Wordmark className="text-lg" />
+          <LangSelect />
+        </div>
         <div className="grid gap-4 rounded-xl border bg-card p-6">
           <h1 className="text-xl font-semibold">{title}</h1>
           <p>{text}</p>

@@ -35,7 +35,14 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "오피스를 찾을 수 없습니다")
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        &tr!(
+            "오피스를 찾을 수 없습니다",
+            "Office not found",
+            "オフィスが見つかりません"
+        ),
+    )
 }
 
 /// The workspace's first office: where tasks without an office go.
@@ -93,8 +100,8 @@ async fn presets(_m: Member) -> Json<Value> {
         .iter()
         .map(|p| json!({
             "key": p.key,
-            "name": p.name,
-            "description": p.description,
+            "name": p.name(),
+            "description": p.description(),
             "agents": p.agents().iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
         }))
         .collect::<Vec<_>>()))
@@ -105,7 +112,11 @@ fn check_name(name: &str) -> Result<String, ApiError> {
     if name.is_empty() || name.chars().count() > 40 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "오피스 이름은 1~40자",
+            &tr!(
+                "오피스 이름은 1~40자",
+                "Office name must be 1–40 characters",
+                "オフィス名は1〜40文字にしてください"
+            ),
         ));
     }
     Ok(name.to_string())
@@ -113,7 +124,14 @@ fn check_name(name: &str) -> Result<String, ApiError> {
 
 fn conflict_or(e: sqlx::Error) -> ApiError {
     if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") {
-        ApiError::new(StatusCode::CONFLICT, "같은 이름의 오피스가 이미 있습니다")
+        ApiError::new(
+            StatusCode::CONFLICT,
+            &tr!(
+                "같은 이름의 오피스가 이미 있습니다",
+                "An office with this name already exists",
+                "同じ名前のオフィスがすでにあります"
+            ),
+        )
     } else {
         e.into()
     }
@@ -139,10 +157,16 @@ async fn create(
     let name = check_name(&req.name)?;
     let (template, team): (Option<&str>, Vec<Agent>) = match (&req.preset, req.copy_of) {
         (Some(key), _) => {
-            let p = PRESETS
-                .iter()
-                .find(|p| p.key == key)
-                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "없는 프리셋입니다"))?;
+            let p = PRESETS.iter().find(|p| p.key == key).ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    &tr!(
+                        "없는 프리셋입니다",
+                        "Unknown preset",
+                        "存在しないプリセットです"
+                    ),
+                )
+            })?;
             (Some(p.key), p.agents())
         }
         (None, Some(src)) => {
@@ -214,7 +238,11 @@ async fn remove(
     if count <= 1 {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "마지막 오피스는 삭제할 수 없습니다",
+            &tr!(
+                "마지막 오피스는 삭제할 수 없습니다",
+                "You can't delete the last office",
+                "最後のオフィスは削除できません"
+            ),
         ));
     }
     sqlx::query("DELETE FROM offices WHERE id = $1")
@@ -284,27 +312,50 @@ async fn import(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let bad = |msg: String| ApiError(StatusCode::BAD_REQUEST, msg);
     if req.format != FORMAT {
-        return Err(bad(format!(
-            "Corvia 오피스 파일이 아닙니다 (format: {FORMAT})"
+        return Err(bad(tr!(
+            "Corvia 오피스 파일이 아닙니다 (format: {FORMAT})",
+            "Not a Corvia office file (format: {FORMAT})",
+            "Corvia のオフィスファイルではありません(format: {FORMAT})"
         )));
     }
     if req.agents.len() > 30 || req.skills.len() > 50 {
-        return Err(bad("팀원은 30명, 스킬은 50개까지 가져올 수 있습니다".into()));
+        return Err(bad(tr!(
+            "팀원은 30명, 스킬은 50개까지 가져올 수 있습니다",
+            "You can import up to 30 agents and 50 skills",
+            "インポートできるのはエージェント30人、スキル50個までです"
+        )));
     }
     let team = req
         .agents
         .into_iter()
-        .map(|i| validate(i).map_err(|e| bad(format!("팀원 오류: {e}"))))
+        .map(|i| {
+            validate(i).map_err(|e| {
+                bad(tr!(
+                    "팀원 오류: {e}",
+                    "Agent error: {e}",
+                    "エージェントのエラー: {e}"
+                ))
+            })
+        })
         .collect::<Result<Vec<_>, _>>()?;
     if !team.iter().any(|a| a.name == "orchestrator") {
-        return Err(bad("orchestrator가 없는 팀입니다".into()));
+        return Err(bad(tr!(
+            "orchestrator가 없는 팀입니다",
+            "This team has no orchestrator",
+            "このチームには orchestrator がいません"
+        )));
     }
     for s in &req.skills {
         if !agents::slug_ok(&s.name, 64, "")
             || s.body.trim().is_empty()
             || s.body.chars().count() > 50_000
         {
-            return Err(bad(format!("스킬 오류: {}", s.name)));
+            let n = &s.name;
+            return Err(bad(tr!(
+                "스킬 오류: {n}",
+                "Skill error: {n}",
+                "スキルのエラー: {n}"
+            )));
         }
     }
     let base = check_name(&req.name)?;
@@ -352,6 +403,9 @@ struct Working {
     instruction: String,
     #[sqlx(skip)]
     activity: String,
+    /// the orchestrator splitting up a task (no steps yet)
+    #[sqlx(skip)]
+    planning: bool,
 }
 
 /// One step of a run the office is showing, in order, so the view can act out hand-offs.
@@ -433,7 +487,12 @@ async fn activity(
         task,
         live: None,
         instruction: String::new(),
-        activity: "작업을 나누는 중".into(),
+        activity: tr!(
+            "작업을 나누는 중",
+            "Splitting up the task",
+            "タスクを割り振っています"
+        ),
+        planning: true,
     }));
     let queued: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM runs r JOIN tasks t ON t.id = r.task_id
