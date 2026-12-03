@@ -1,0 +1,3 @@
+- A function does one thing.
+- If the standard library can do it, don't add a dependency.
+- Output the final code as a single code block.

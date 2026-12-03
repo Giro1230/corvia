@@ -23,8 +23,13 @@ pub struct Agent {
 
 /// Appended by the runner to a review agent's prompt, so the verdict format doesn't
 /// depend on how the persona was written.
-pub const REVIEW_RULE: &str = "\n\n## 판정 규칙\n문제가 없으면 첫 줄에 `LGTM`만 쓴다. \
-고칠 것이 있으면 `LGTM`을 쓰지 말고 고칠 점을 목록으로 쓴다.";
+pub fn review_rule() -> String {
+    tr!(
+        "\n\n## 판정 규칙\n문제가 없으면 첫 줄에 `LGTM`만 쓴다. 고칠 것이 있으면 `LGTM`을 쓰지 말고 고칠 점을 목록으로 쓴다.",
+        "\n\n## Verdict rule\nIf nothing is wrong, write only `LGTM` on the first line. If something needs fixing, don't write `LGTM`; list what to fix.",
+        "\n\n## 判定ルール\n問題がなければ 1 行目に `LGTM` とだけ書く。直すべき点があれば `LGTM` は書かず、直す点を箇条書きにする。"
+    )
+}
 
 /// Did a review pass?
 pub fn passed(review_output: &str) -> bool {
@@ -111,12 +116,24 @@ pub fn plan_prompt(system: &str, team: &[&Agent], task: &str) -> String {
         .iter()
         .map(|a| format!("- {}: {}\n", a.name, a.description))
         .collect();
-    format!("{system}\n\n## 팀원\n{roster}\n## 작업\n{task}")
+    tr!(
+        "{system}\n\n## 팀원\n{roster}\n## 작업\n{task}",
+        "{system}\n\n## Team\n{roster}\n## Task\n{task}",
+        "{system}\n\n## メンバー\n{roster}\n## タスク\n{task}"
+    )
 }
 
 pub fn step_prompt(system: &str, task: &str, prev: &str, instruction: &str) -> String {
-    let prev = if prev.is_empty() { "(없음)" } else { prev };
-    format!("{system}\n\n## 전체 작업\n{task}\n\n## 이전 단계 결과\n{prev}\n\n## 너의 지시\n{instruction}")
+    let prev = if prev.is_empty() {
+        tr!("(없음)", "(none)", "(なし)")
+    } else {
+        prev.to_string()
+    };
+    tr!(
+        "{system}\n\n## 전체 작업\n{task}\n\n## 이전 단계 결과\n{prev}\n\n## 너의 지시\n{instruction}",
+        "{system}\n\n## Whole task\n{task}\n\n## Result of the previous step\n{prev}\n\n## Your instruction\n{instruction}",
+        "{system}\n\n## タスク全体\n{task}\n\n## 前のステップの結果\n{prev}\n\n## あなたへの指示\n{instruction}"
+    )
 }
 
 #[cfg(test)]

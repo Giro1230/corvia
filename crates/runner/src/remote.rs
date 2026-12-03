@@ -2,6 +2,7 @@
 use crate::{git, run, scan};
 use corvia_core::{
     agent::{frontmatter, Agent},
+    i18n::LANG,
     protocol::{ApplyAction, CliInfo, ProjectInfo, RunEvent, RunnerMsg, ServerMsg, SkillInfo},
 };
 use futures_util::{SinkExt, StreamExt};
@@ -234,7 +235,9 @@ fn log_event(run_id: &str, e: &RunEvent) {
     }
 }
 
-const CANCELED: &str = "취소됨";
+fn canceled() -> String {
+    tr!("취소됨", "Canceled", "キャンセルされました")
+}
 
 /// What this PC offers to runs: allowed projects and installed skills.
 struct Local {
@@ -296,7 +299,7 @@ async fn execute(
         // Losing the select drops the run, which kills its CLI (kill_on_drop).
         return tokio::select! {
             r = run::orchestrate(&agents, task, skill, &cli, send) => r,
-            _ = cancel => Err(CANCELED.into()),
+            _ = cancel => Err(canceled()),
         };
     };
     let repo = local
@@ -307,7 +310,7 @@ async fn execute(
     let cli = run::Cli { cwd: Some(&wt.dir) };
     let result = tokio::select! {
         r = run::orchestrate(&agents, task, skill, &cli, send) => r,
-        _ = cancel => Err(CANCELED.into()),
+        _ = cancel => Err(canceled()),
     };
     if let Err(e) = result {
         git::abandon(repo, &wt).await;
@@ -409,6 +412,7 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     agents,
                     project,
                     skills,
+                    lang,
                 } => {
                     if cancels.lock().unwrap().pending.remove(&run_id) {
                         println!("  [{run_id}] canceled before it started");
@@ -437,7 +441,9 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                         project,
                         skills,
                     };
-                    let result = execute(job, &local, &send, &mut cancel_rx).await;
+                    let result = LANG
+                        .scope(lang, execute(job, &local, &send, &mut cancel_rx))
+                        .await;
                     cancels.lock().unwrap().current = None;
                     send(match result {
                         Ok(()) => RunEvent::Done,
@@ -451,19 +457,29 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
                     base_branch,
                     title,
                     body,
+                    lang,
                 } => {
-                    let result = match local.projects.get(&project) {
-                        None => Err(format!(
-                            "project `{project}` is not registered on this runner"
-                        )),
-                        Some(repo) => match action {
-                            ApplyAction::Merge => git::merge(repo, &run_id, &base_branch).await,
-                            ApplyAction::Discard => git::discard(repo, &run_id).await,
-                            ApplyAction::Pr => {
-                                git::open_pr(repo, &run_id, &base_branch, &title, &body).await
+                    let result = LANG
+                        .scope(lang, async {
+                            match local.projects.get(&project) {
+                                None => Err(tr!(
+                                    "이 러너에 프로젝트 `{project}`가 등록되어 있지 않습니다",
+                                    "Project `{project}` isn't registered on this runner",
+                                    "このランナーにプロジェクト `{project}` が登録されていません"
+                                )),
+                                Some(repo) => match action {
+                                    ApplyAction::Merge => {
+                                        git::merge(repo, &run_id, &base_branch).await
+                                    }
+                                    ApplyAction::Discard => git::discard(repo, &run_id).await,
+                                    ApplyAction::Pr => {
+                                        git::open_pr(repo, &run_id, &base_branch, &title, &body)
+                                            .await
+                                    }
+                                },
                             }
-                        },
-                    };
+                        })
+                        .await;
                     let (ok, message) = match result {
                         Ok(m) => (true, m),
                         Err(e) => (false, e),

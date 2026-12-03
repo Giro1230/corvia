@@ -1,11 +1,12 @@
 //! Corvia server: REST API + static web. AGPL-3.0-only.
 #[macro_use]
-mod i18n; // first, so tr! is visible in every module below
+extern crate corvia_core; // tr!
 mod agents;
 mod api;
 mod audit;
 mod auth;
 mod hub;
+mod i18n;
 mod members;
 mod offices;
 mod skills;

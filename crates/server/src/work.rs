@@ -253,8 +253,8 @@ async fn create_task(
     }
     let mut tx = st.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name, office_id, overrides)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "INSERT INTO tasks (workspace_id, body, created_by, project_runner_id, project_name, office_id, overrides, lang)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     )
     .bind(m.workspace_id)
     .bind(body)
@@ -263,6 +263,7 @@ async fn create_task(
     .bind(req.project.as_ref().map(|p| p.name.as_str()))
     .bind(office)
     .bind(serde_json::to_value(&overrides).unwrap())
+    .bind(crate::i18n::lang().code())
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO runs (task_id, workspace_id) VALUES ($1, $2)")
@@ -541,6 +542,7 @@ async fn apply_task(
         base_branch,
         title,
         body,
+        lang: crate::i18n::lang(),
     };
     if !st.hub.send(runner_id, msg) {
         sqlx::query("UPDATE runs SET status = 'review' WHERE id = $1 AND status = 'applying'")
@@ -559,8 +561,10 @@ async fn apply_task(
 /// PR title and body from the task.
 fn pr_text(task: &str, stat: &str, run_id: Uuid) -> (String, String) {
     let title: String = task.lines().next().unwrap_or("").chars().take(72).collect();
-    let body = format!(
-        "{task}\n\n```\n{stat}\n```\n\n---\nCorvia run `{run_id}`에서 에이전트 팀이 만든 변경입니다."
+    let body = tr!(
+        "{task}\n\n```\n{stat}\n```\n\n---\nCorvia run `{run_id}`에서 에이전트 팀이 만든 변경입니다.",
+        "{task}\n\n```\n{stat}\n```\n\n---\nChanges made by the agent team in Corvia run `{run_id}`.",
+        "{task}\n\n```\n{stat}\n```\n\n---\nCorvia の run `{run_id}` でエージェントチームが作成した変更です。"
     );
     (format!("corvia: {title}"), body)
 }

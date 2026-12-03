@@ -3,9 +3,9 @@ use corvia_runner::{local, remote, scan};
 use std::{path::Path, process::exit};
 
 const USAGE: &str = "usage:
-  corvia server                   서버 실행 (DATABASE_URL 필요, CORVIA_ADDR 기본 127.0.0.1:3000)
-  corvia runner --local \"할 일\"   이 PC에서 바로 실행 (agents/, skills/ 는 현재 폴더 기준)
-  corvia runner --scan            설치된 CLI · 스킬 확인";
+  corvia server                   run the server (needs DATABASE_URL; CORVIA_ADDR defaults to 127.0.0.1:3000)
+  corvia runner --local \"task\"    run once on this PC (agents/ and skills/ from the current folder)
+  corvia runner --scan            list installed CLIs and skills";
 
 #[tokio::main]
 async fn main() {
@@ -55,7 +55,7 @@ async fn main() {
 
 fn print_event(e: RunEvent) {
     match e {
-        RunEvent::Plan { text } => println!("=== 계획 ===\n{text}\n"),
+        RunEvent::Plan { text } => println!("=== plan ===\n{text}\n"),
         RunEvent::StepStart {
             agent, instruction, ..
         } => println!("=== {agent} ===\n> {instruction}\n"),
@@ -73,12 +73,12 @@ async fn print_scan() {
     for cli in scan::CLIS {
         match found.iter().find(|(c, _)| *c == cli) {
             Some((_, v)) => println!("  ✓ {cli:<7} {v}"),
-            None => println!("  ✗ {cli:<7} 설치 안 됨"),
+            None => println!("  ✗ {cli:<7} not installed"),
         }
     }
     let home = std::env::var("HOME").unwrap_or_default();
     let skills = scan::skills(Path::new(&home));
-    println!("\n== 스킬 ({}개)", skills.len());
+    println!("\n== Skills ({})", skills.len());
     for s in skills {
         let desc: String = s.description.chars().take(60).collect();
         println!("  [{:<6}] {:<28} {desc}", s.cli, s.name);

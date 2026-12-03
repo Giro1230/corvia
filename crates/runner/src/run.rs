@@ -1,7 +1,7 @@
 //! One run: the orchestrator plans, then each step runs on its agent's CLI.
 //! A review agent that doesn't pass sends the work back to the previous step's agent.
 use corvia_core::{
-    agent::{passed, plan_prompt, step_prompt, system_prompt, Agent, REVIEW_RULE},
+    agent::{passed, plan_prompt, review_rule, step_prompt, system_prompt, Agent},
     plan::parse_plan,
     protocol::RunEvent,
 };
@@ -92,20 +92,24 @@ pub async fn orchestrate(
             if passed(&prev) {
                 break;
             }
-            let context = format!(
-                "## 네 이전 결과\n{made}\n\n## {}의 리뷰 지적\n{prev}",
-                a.name
+            let who = &a.name;
+            let context = tr!(
+                "## 네 이전 결과\n{made}\n\n## {who}의 리뷰 지적\n{prev}",
+                "## Your previous result\n{made}\n\n## Review notes from {who}\n{prev}",
+                "## あなたの前回の結果\n{made}\n\n## {who} のレビュー指摘\n{prev}"
             );
-            *made = s
-                .run(
-                    fixer,
-                    &format!("리뷰 지적을 반영해 고쳐라 ({round}차)"),
-                    &context,
-                )
-                .await?;
-            prev = s
-                .run(a, &format!("수정본을 다시 검토해라 ({round}차)"), made)
-                .await?;
+            let fix = tr!(
+                "리뷰 지적을 반영해 고쳐라 ({round}차)",
+                "Fix what the review pointed out (round {round})",
+                "レビューの指摘を反映して直せ（{round} 回目）"
+            );
+            *made = s.run(fixer, &fix, &context).await?;
+            let again = tr!(
+                "수정본을 다시 검토해라 ({round}차)",
+                "Review the fixed version again (round {round})",
+                "修正版をもう一度レビューせよ（{round} 回目）"
+            );
+            prev = s.run(a, &again, made).await?;
         }
     }
     Ok(())
@@ -136,7 +140,7 @@ where
         });
         let mut system = system_prompt(a, self.skill_doc)?;
         if a.review {
-            system.push_str(REVIEW_RULE);
+            system.push_str(&review_rule());
         }
         let on = self.on;
         let progress = move |text: String| on(RunEvent::StepProgress { idx, text });

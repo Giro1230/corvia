@@ -118,12 +118,14 @@ async fn pair_dispatch_and_report(db: PgPool) {
         run_id,
         task,
         agents,
+        lang,
         ..
     } = recv(&mut runner).await
     else {
         panic!("expected dispatch")
     };
     assert_eq!(task, "do it");
+    assert_eq!(lang, corvia_core::i18n::Lang::Ko); // the task was written without Accept-Language
     let mut names: Vec<_> = agents.iter().map(|a| a.name.as_str()).collect();
     names.sort();
     assert_eq!(names, ["coder", "orchestrator"]);

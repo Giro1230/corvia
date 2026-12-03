@@ -1,5 +1,9 @@
 //! Connected runners: the WebSocket endpoint they dial, dispatch of queued runs, and run events.
-use crate::{auth, ApiError, AppState};
+use crate::{
+    auth,
+    i18n::{Lang, LANG},
+    ApiError, AppState,
+};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -353,11 +357,12 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
         Option<String>,
         Option<Uuid>,
         sqlx::types::Json<BTreeMap<String, crate::work::Override>>,
+        String,
     );
     let queued: Vec<Queued> = sqlx::query_as(
         "SELECT r.id, t.body, t.project_runner_id, t.project_name,
                 COALESCE(t.office_id, (SELECT id FROM offices WHERE workspace_id = $1 ORDER BY created_at LIMIT 1)),
-                t.overrides
+                t.overrides, t.lang
          FROM runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.workspace_id = $1 AND r.status = 'queued' ORDER BY r.created_at",
     )
@@ -367,63 +372,117 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
     // each office's team, loaded once
     let mut teams: HashMap<Uuid, Vec<Agent>> = HashMap::new();
 
-    for (run_id, task, project_runner, project, office, overrides) in queued {
-        let Some(office) = office else {
-            fail_queued(&st.db, run_id, "오피스가 없습니다").await?;
-            continue;
-        };
-        if let std::collections::hash_map::Entry::Vacant(e) = teams.entry(office) {
-            e.insert(load_agents(&st.db, office).await?);
-        }
-        // this task's one-off settings over the office's team
-        let mut agents = teams[&office].clone();
-        for a in &mut agents {
-            if let Some(o) = overrides.get(&a.name) {
-                o.apply(a);
-            }
-        }
-        let target = match (&project, project_runner) {
-            (None, _) => st.hub.pick(workspace_id),
-            (Some(_), Some(rid)) => st.hub.get(rid).map(|c| (rid, c)),
-            (Some(_), None) => {
-                fail_queued(&st.db, run_id, "프로젝트가 있던 러너가 제거되었습니다").await?;
-                continue;
-            }
-        };
-        let Some((runner_id, conn)) = target else {
-            continue;
-        }; // stays queued
-        if let Some(p) = &project {
-            if !conn.projects.contains(p) {
-                let msg = format!(
-                    "러너 {}에 프로젝트 `{p}`가 등록되어 있지 않습니다",
-                    conn.name
-                );
-                fail_queued(&st.db, run_id, &msg).await?;
-                continue;
-            }
-        }
+    for (run_id, task, project_runner, project, office, overrides, lang) in queued {
+        let row = (run_id, task, project_runner, project, office, overrides);
+        // failures and prompts in the language the task was written in
+        LANG.scope(
+            Lang::from_code(&lang),
+            dispatch_one(st, workspace_id, &mut teams, row),
+        )
+        .await?;
+    }
+    Ok(())
+}
 
-        let (team, missing): (Vec<&Agent>, Vec<&Agent>) =
-            agents.iter().partition(|a| conn.clis.contains(&a.cli));
-        let notice = (!missing.is_empty()).then(|| {
-            let names: Vec<_> = missing
-                .iter()
-                .map(|a| format!("{}({})", a.name, a.cli))
-                .collect();
-            format!("러너 {}에 없는 CLI라 제외: {}", conn.name, names.join(", "))
-        });
-        if !team.iter().any(|a| a.name == "orchestrator") {
+type Row = (
+    Uuid,
+    String,
+    Option<Uuid>,
+    Option<String>,
+    Option<Uuid>,
+    sqlx::types::Json<BTreeMap<String, crate::work::Override>>,
+);
+
+async fn dispatch_one(
+    st: &AppState,
+    workspace_id: Uuid,
+    teams: &mut HashMap<Uuid, Vec<Agent>>,
+    (run_id, task, project_runner, project, office, overrides): Row,
+) -> Result<(), sqlx::Error> {
+    let Some(office) = office else {
+        fail_queued(
+            &st.db,
+            run_id,
+            &tr!(
+                "오피스가 없습니다",
+                "The office no longer exists",
+                "オフィスがありません"
+            ),
+        )
+        .await?;
+        return Ok(());
+    };
+    if let std::collections::hash_map::Entry::Vacant(e) = teams.entry(office) {
+        e.insert(load_agents(&st.db, office).await?);
+    }
+    // this task's one-off settings over the office's team
+    let mut agents = teams[&office].clone();
+    for a in &mut agents {
+        if let Some(o) = overrides.get(&a.name) {
+            o.apply(a);
+        }
+    }
+    let target = match (&project, project_runner) {
+        (None, _) => st.hub.pick(workspace_id),
+        (Some(_), Some(rid)) => st.hub.get(rid).map(|c| (rid, c)),
+        (Some(_), None) => {
             fail_queued(
                 &st.db,
                 run_id,
-                &format!("orchestrator를 실행할 CLI가 러너 {}에 없습니다", conn.name),
+                &tr!(
+                    "프로젝트가 있던 러너가 제거되었습니다",
+                    "The runner that had the project was removed",
+                    "プロジェクトがあったランナーは削除されました"
+                ),
             )
             .await?;
-            continue;
+            return Ok(());
         }
-        let snapshot: BTreeMap<&str, &Agent> = team.iter().map(|a| (a.name.as_str(), *a)).collect();
-        let claimed = sqlx::query(
+    };
+    let Some((runner_id, conn)) = target else {
+        return Ok(()); // stays queued
+    };
+    if let Some(p) = &project {
+        if !conn.projects.contains(p) {
+            let r = &conn.name;
+            let msg = tr!(
+                "러너 {r}에 프로젝트 `{p}`가 등록되어 있지 않습니다",
+                "Project `{p}` isn't registered on runner {r}",
+                "ランナー {r} にプロジェクト `{p}` が登録されていません"
+            );
+            fail_queued(&st.db, run_id, &msg).await?;
+            return Ok(());
+        }
+    }
+
+    let (team, missing): (Vec<&Agent>, Vec<&Agent>) =
+        agents.iter().partition(|a| conn.clis.contains(&a.cli));
+    let notice = (!missing.is_empty()).then(|| {
+        let names: Vec<_> = missing
+            .iter()
+            .map(|a| format!("{}({})", a.name, a.cli))
+            .collect();
+        let (r, names) = (&conn.name, names.join(", "));
+        tr!(
+            "러너 {r}에 없는 CLI라 제외: {names}",
+            "Left out, runner {r} lacks their CLI: {names}",
+            "ランナー {r} に CLI がないため除外: {names}"
+        )
+    });
+    if !team.iter().any(|a| a.name == "orchestrator") {
+        fail_queued(&st.db, run_id, &{
+            let r = &conn.name;
+            tr!(
+                "orchestrator를 실행할 CLI가 러너 {r}에 없습니다",
+                "Runner {r} has no CLI to run the orchestrator",
+                "ランナー {r} に orchestrator を実行する CLI がありません"
+            )
+        })
+        .await?;
+        return Ok(());
+    }
+    let snapshot: BTreeMap<&str, &Agent> = team.iter().map(|a| (a.name.as_str(), *a)).collect();
+    let claimed = sqlx::query(
             "UPDATE runs SET status = 'running', runner_id = $2, agents = $3, notice = $4, started_at = now()
              WHERE id = $1 AND status = 'queued'",
         )
@@ -435,32 +494,36 @@ pub async fn dispatch_pending(st: &AppState, workspace_id: Uuid) -> Result<(), s
         .await?
         .rows_affected()
             == 1;
-        if !claimed {
-            continue;
-        }
-        let names: Vec<&str> = team
-            .iter()
-            .flat_map(|a| a.skills.iter().map(String::as_str))
-            .collect();
-        let skills = crate::skills::bodies(&st.db, workspace_id, &names).await?;
-        let agents = team.into_iter().cloned().collect();
-        let msg = ServerMsg::Dispatch {
-            run_id: run_id.to_string(),
-            task,
-            agents,
-            project,
-            skills,
-        };
-        if conn.tx.send(msg).is_err() {
-            finish(
-                &st.db,
-                runner_id,
-                run_id,
-                "failed",
-                Some("runner disconnected"),
-            )
-            .await?;
-        }
+    if !claimed {
+        return Ok(());
+    }
+    let names: Vec<&str> = team
+        .iter()
+        .flat_map(|a| a.skills.iter().map(String::as_str))
+        .collect();
+    let skills = crate::skills::bodies(&st.db, workspace_id, &names).await?;
+    let agents = team.into_iter().cloned().collect();
+    let msg = ServerMsg::Dispatch {
+        run_id: run_id.to_string(),
+        task,
+        agents,
+        project,
+        skills,
+        lang: crate::i18n::lang(),
+    };
+    if conn.tx.send(msg).is_err() {
+        finish(
+            &st.db,
+            runner_id,
+            run_id,
+            "failed",
+            Some(&tr!(
+                "러너 연결이 끊겼습니다",
+                "Runner disconnected",
+                "ランナーとの接続が切れました"
+            )),
+        )
+        .await?;
     }
     Ok(())
 }

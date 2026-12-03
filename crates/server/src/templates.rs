@@ -4,58 +4,57 @@ use corvia_core::agent::{parse_agent, Agent};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+/// A bundled file in Korean, English and Japanese: `<dir>/<name>.md`, `<dir>/en/…`, `<dir>/ja/…`.
+macro_rules! md {
+    ($dir:literal, $name:literal) => {
+        [
+            include_str!(concat!("../../../", $dir, "/", $name, ".md")),
+            include_str!(concat!("../../../", $dir, "/en/", $name, ".md")),
+            include_str!(concat!("../../../", $dir, "/ja/", $name, ".md")),
+        ]
+    };
+}
+
+/// The text for the current language.
+fn pick<T: Copy>([ko, en, ja]: [T; 3]) -> T {
+    match crate::i18n::lang() {
+        crate::i18n::Lang::Ko => ko,
+        crate::i18n::Lang::En => en,
+        crate::i18n::Lang::Ja => ja,
+    }
+}
+
 pub struct Preset {
     pub key: &'static str,
-    agents: &'static [(&'static str, &'static str)],
+    agents: &'static [(&'static str, [&'static str; 3])],
 }
 
 pub const PRESETS: [Preset; 3] = [
     Preset {
         key: "dev",
         agents: &[
-            (
-                "orchestrator",
-                include_str!("../../../agents/orchestrator.md"),
-            ),
-            ("researcher", include_str!("../../../agents/researcher.md")),
-            ("coder", include_str!("../../../agents/coder.md")),
-            ("reviewer", include_str!("../../../agents/reviewer.md")),
+            ("orchestrator", md!("agents", "orchestrator")),
+            ("researcher", md!("agents", "researcher")),
+            ("coder", md!("agents", "coder")),
+            ("reviewer", md!("agents", "reviewer")),
         ],
     },
     Preset {
         key: "docs",
         agents: &[
-            (
-                "orchestrator",
-                include_str!("../../../offices/docs/orchestrator.md"),
-            ),
-            (
-                "researcher",
-                include_str!("../../../offices/docs/researcher.md"),
-            ),
-            ("writer", include_str!("../../../offices/docs/writer.md")),
-            ("editor", include_str!("../../../offices/docs/editor.md")),
+            ("orchestrator", md!("offices/docs", "orchestrator")),
+            ("researcher", md!("offices/docs", "researcher")),
+            ("writer", md!("offices/docs", "writer")),
+            ("editor", md!("offices/docs", "editor")),
         ],
     },
     Preset {
         key: "research",
         agents: &[
-            (
-                "orchestrator",
-                include_str!("../../../offices/research/orchestrator.md"),
-            ),
-            (
-                "searcher",
-                include_str!("../../../offices/research/searcher.md"),
-            ),
-            (
-                "analyst",
-                include_str!("../../../offices/research/analyst.md"),
-            ),
-            (
-                "critic",
-                include_str!("../../../offices/research/critic.md"),
-            ),
+            ("orchestrator", md!("offices/research", "orchestrator")),
+            ("searcher", md!("offices/research", "searcher")),
+            ("analyst", md!("offices/research", "analyst")),
+            ("critic", md!("offices/research", "critic")),
         ],
     },
 ];
@@ -93,22 +92,31 @@ impl Preset {
     pub fn agents(&self) -> Vec<Agent> {
         self.agents
             .iter()
-            .map(|(n, t)| parse_agent(n, t).expect("bundled agent template"))
+            .map(|(n, t)| parse_agent(n, pick(*t)).expect("bundled agent template"))
             .collect()
     }
 }
 
+type Text = [&'static str; 3];
 /// (name, description, document) — workspace skills, sent to runners with each run.
-const SKILLS: [(&str, &str, &str); 2] = [
+const SKILLS: [(&str, Text, Text); 2] = [
     (
         "code-style",
-        "짧고 읽기 쉬운 코드 규칙",
-        include_str!("../../../skills/code-style.md"),
+        [
+            "짧고 읽기 쉬운 코드 규칙",
+            "Rules for short, readable code",
+            "短く読みやすいコードのルール",
+        ],
+        md!("skills", "code-style"),
     ),
     (
         "review-checklist",
-        "버그 · 엣지 케이스 리뷰 순서",
-        include_str!("../../../skills/review-checklist.md"),
+        [
+            "버그 · 엣지 케이스 리뷰 순서",
+            "Review order for bugs · edge cases",
+            "バグ・エッジケースのレビュー手順",
+        ],
+        md!("skills", "review-checklist"),
     ),
 ];
 
@@ -176,8 +184,8 @@ pub async fn seed(db: &PgPool) -> Result<(), sqlx::Error> {
             )
             .bind(ws)
             .bind(name)
-            .bind(description)
-            .bind(body.trim())
+            .bind(pick(description))
+            .bind(pick(body).trim())
             .execute(&mut *tx)
             .await?;
         }

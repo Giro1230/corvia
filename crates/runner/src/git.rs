@@ -86,7 +86,11 @@ async fn check_branch(repo: &Path, name: &str) -> Result<(), String> {
             .await
             .is_err()
     {
-        return Err(format!("잘못된 브랜치 이름: {name}"));
+        return Err(tr!(
+            "잘못된 브랜치 이름: {name}",
+            "Invalid branch name: {name}",
+            "無効なブランチ名: {name}"
+        ));
     }
     Ok(())
 }
@@ -111,7 +115,11 @@ pub async fn prepare(repo: &Path, run_id: &str) -> Result<Worktree, String> {
     }
     let base_branch = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     if base_branch == "HEAD" {
-        return Err("저장소가 detached HEAD 상태입니다. 브랜치를 체크아웃하세요".into());
+        return Err(tr!(
+            "저장소가 detached HEAD 상태입니다. 브랜치를 체크아웃하세요",
+            "The repository is on a detached HEAD. Check out a branch",
+            "リポジトリが detached HEAD 状態です。ブランチをチェックアウトしてください"
+        ));
     }
     let base_commit = git(repo, &["rev-parse", "HEAD"]).await?;
     let common = git(
@@ -179,7 +187,11 @@ pub async fn finish(repo: &Path, wt: &Worktree, message: &str) -> Result<Option<
             .find(|&i| diff.is_char_boundary(i))
             .unwrap();
         diff.truncate(cut);
-        diff.push_str("\n… (diff가 너무 커서 잘림 — 브랜치에서 전체 확인)");
+        diff.push_str(&tr!(
+            "\n… (diff가 너무 커서 잘림 — 브랜치에서 전체 확인)",
+            "\n… (diff cut, too large — see the branch for all of it)",
+            "\n… (diff が大きすぎるため省略 — 全体はブランチで確認)"
+        ));
     }
     Ok(Some(Changes {
         branch: wt.branch.clone(),
@@ -295,25 +307,39 @@ pub async fn merge(repo: &Path, run_id: &str, base_branch: &str) -> Result<Strin
     let branch = branch_name(run_id);
     let current = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     if current != base_branch {
-        return Err(format!(
-            "저장소가 `{current}` 브랜치에 있습니다. `{base_branch}`로 바꾼 뒤 다시 반영하세요"
+        return Err(tr!(
+            "저장소가 `{current}` 브랜치에 있습니다. `{base_branch}`로 바꾼 뒤 다시 반영하세요",
+            "The repository is on `{current}`. Switch to `{base_branch}` and merge again",
+            "リポジトリは `{current}` ブランチにあります。`{base_branch}` に切り替えてからもう一度反映してください"
         ));
     }
     if !git(repo, &["status", "--porcelain", "--untracked-files=no"])
         .await?
         .is_empty()
     {
-        return Err("저장소에 커밋하지 않은 변경이 있어 반영할 수 없습니다".into());
+        return Err(tr!(
+            "저장소에 커밋하지 않은 변경이 있어 반영할 수 없습니다",
+            "The repository has uncommitted changes, so it can't be merged",
+            "リポジトリにコミットしていない変更があるため反映できません"
+        ));
     }
     let mut args = IDENTITY.to_vec();
     let rev = format!("refs/heads/{branch}");
     args.extend(["merge", "--no-ff", "--no-edit", &rev]);
     if let Err(e) = git(repo, &args).await {
         let _ = git(repo, &["merge", "--abort"]).await;
-        return Err(format!("merge 실패 (충돌 가능성): {e}"));
+        return Err(tr!(
+            "merge 실패 (충돌 가능성): {e}",
+            "Merge failed (likely a conflict): {e}",
+            "merge に失敗しました（競合の可能性）: {e}"
+        ));
     }
     git(repo, &["branch", "-D", &branch]).await?;
-    Ok(format!("`{branch}`를 `{base_branch}`에 반영했습니다"))
+    Ok(tr!(
+        "`{branch}`를 `{base_branch}`에 반영했습니다",
+        "Merged `{branch}` into `{base_branch}`",
+        "`{branch}` を `{base_branch}` に反映しました"
+    ))
 }
 
 /// `gh pr create` args. Title and body are user text, so every value is attached (`--x=v`).
@@ -340,13 +366,31 @@ pub async fn push_branch(repo: &Path, run_id: &str, base_branch: &str) -> Result
     let local = format!("refs/heads/{branch}");
     git(repo, &["rev-parse", "--verify", "--quiet", &local])
         .await
-        .map_err(|_| format!("`{branch}` 브랜치가 없습니다 (이미 반영했거나 버렸나요?)"))?;
+        .map_err(|_| {
+            tr!(
+                "`{branch}` 브랜치가 없습니다 (이미 반영했거나 버렸나요?)",
+                "There is no `{branch}` branch (already merged or discarded?)",
+                "`{branch}` ブランチがありません（すでに反映または破棄しましたか？）"
+            )
+        })?;
     git(repo, &["remote", "get-url", "origin"])
         .await
-        .map_err(|_| "origin 원격 저장소가 없습니다".to_string())?;
+        .map_err(|_| {
+            tr!(
+                "origin 원격 저장소가 없습니다",
+                "There is no origin remote",
+                "origin リモートがありません"
+            )
+        })?;
     git(repo, &["push", "origin", &format!("{local}:{local}")])
         .await
-        .map_err(|e| format!("push 실패: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "push 실패: {e}",
+                "Push failed: {e}",
+                "push に失敗しました: {e}"
+            )
+        })?;
     Ok(branch)
 }
 
@@ -366,12 +410,24 @@ pub async fn open_pr(
         Some(repo),
     )
     .await
-    .map_err(|e| format!("gh pr create 실패: {e}"))?;
+    .map_err(|e| {
+        tr!(
+            "gh pr create 실패: {e}",
+            "gh pr create failed: {e}",
+            "gh pr create に失敗しました: {e}"
+        )
+    })?;
     out.lines()
         .rev()
         .find(|l| l.starts_with("https://"))
         .map(str::to_string)
-        .ok_or_else(|| format!("PR 주소를 찾지 못했습니다: {out}"))
+        .ok_or_else(|| {
+            tr!(
+                "PR 주소를 찾지 못했습니다: {out}",
+                "Couldn't find the PR address: {out}",
+                "PR のアドレスが見つかりません: {out}"
+            )
+        })
 }
 
 pub async fn discard(repo: &Path, run_id: &str) -> Result<String, String> {
@@ -380,7 +436,11 @@ pub async fn discard(repo: &Path, run_id: &str) -> Result<String, String> {
     }
     let branch = branch_name(run_id);
     git(repo, &["branch", "-D", &branch]).await?;
-    Ok(format!("`{branch}`를 삭제했습니다"))
+    Ok(tr!(
+        "`{branch}`를 삭제했습니다",
+        "Deleted `{branch}`",
+        "`{branch}` を削除しました"
+    ))
 }
 
 #[cfg(test)]

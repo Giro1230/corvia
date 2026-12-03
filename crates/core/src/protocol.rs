@@ -75,6 +75,9 @@ pub enum ServerMsg {
         /// Workspace skills the team uses: name -> document. Preferred over installed skills.
         #[serde(default)]
         skills: std::collections::BTreeMap<String, String>,
+        /// The task's language: prompt headings and the runner's messages use it.
+        #[serde(default)]
+        lang: crate::i18n::Lang,
     },
     /// Stop a run: kill its CLI and clean up its worktree (or skip it if not started).
     Cancel {
@@ -91,6 +94,9 @@ pub enum ServerMsg {
         title: String,
         #[serde(default)]
         body: String,
+        /// The language of whoever asked: the runner's messages use it.
+        #[serde(default)]
+        lang: crate::i18n::Lang,
     },
 }
 
