@@ -158,16 +158,62 @@ def _pixels(line, ctype, plte, trns):
     return [plte[v] + ((trns[v] if trns and v < len(trns) else 255),) for v in line]
 
 
+def _filtered(lines, bpp):
+    """Each scanline with the PNG filter that leaves the smallest numbers (the usual heuristic)."""
+    prev = bytes(len(lines[0]))
+    out = []
+    for line in lines:
+        n = len(line)
+        left = bytes(bpp) + line[:-bpp]
+        upleft = bytes(bpp) + prev[:-bpp]
+        paeth = bytearray(n)
+        for i in range(n):
+            a, b, c = left[i], prev[i], upleft[i]
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            paeth[i] = (line[i] - (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        options = [
+            line,
+            bytes((x - y) & 255 for x, y in zip(line, left)),
+            bytes((x - y) & 255 for x, y in zip(line, prev)),
+            bytes((x - ((y + z) >> 1)) & 255 for x, y, z in zip(line, left, prev)),
+            bytes(paeth),
+        ]
+        cost = [sum(v if v < 128 else 256 - v for v in o) for o in options]
+        best = cost.index(min(cost))
+        out.append(bytes([best]) + options[best])
+        prev = line
+    return b"".join(out)
+
+
 def write_png(path, w, h, rows):
-    raw = b"".join(b"\x00" + bytes(c for px in row for c in px) for row in rows)
+    """RGBA rows → the smallest plain PNG: a palette when there are ≤256 colors, RGB when
+    nothing is see-through, RGBA otherwise; the same pixels either way."""
+    colors = sorted({px for row in rows for px in row})
 
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
+    extra = b""
+    if len(colors) <= 256:
+        index = {c: i for i, c in enumerate(colors)}
+        lines = [bytes(index[px] for px in row) for row in rows]
+        ctype, bpp = 3, 1
+        extra = chunk(b"PLTE", bytes(v for c in colors for v in c[:3]))
+        if any(c[3] < 255 for c in colors):
+            extra += chunk(b"tRNS", bytes(c[3] for c in colors))
+        data = b"".join(b"\x00" + line for line in lines)  # filters rarely help indexed art
+    elif all(px[3] == 255 for row in rows for px in row):
+        ctype, bpp = 2, 3
+        data = _filtered([bytes(c for px in row for c in px[:3]) for row in rows], bpp)
+    else:
+        ctype, bpp = 6, 4
+        data = _filtered([bytes(c for px in row for c in px) for row in rows], bpp)
+
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes(
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
+        + extra
+        + chunk(b"IDAT", zlib.compress(data, 9))
         + chunk(b"IEND", b"")
     )

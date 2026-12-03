@@ -21,6 +21,7 @@ use axum::{
 };
 use sqlx::PgPool;
 use tower_http::{
+    compression::CompressionLayer,
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeaderLayer,
 };
@@ -117,6 +118,15 @@ pub async fn needs_setup(db: &PgPool) -> Result<bool, sqlx::Error> {
 
 pub fn app(state: AppState, web_dir: &str) -> Router {
     let spa = ServeDir::new(web_dir).fallback(ServeFile::new(format!("{web_dir}/index.html")));
+    // built files carry a content hash in their name, so they never change: browsers and
+    // proxies keep them. Everything else (index.html, office art) is checked each time.
+    let cache = |v: &'static str| {
+        SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static(v))
+    };
+    let assets = Router::new()
+        .fallback_service(ServeDir::new(format!("{web_dir}/assets")))
+        .layer(cache("public, max-age=31536000, immutable"));
+    let spa = Router::new().fallback_service(spa).layer(cache("no-cache"));
     Router::new()
         .nest(
             "/api",
@@ -133,7 +143,9 @@ pub fn app(state: AppState, web_dir: &str) -> Router {
                 ))
                 .layer(axum::middleware::from_fn(i18n::scope)),
         )
+        .nest_service("/assets", assets)
         .fallback_service(spa)
+        .layer(CompressionLayer::new())
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CSP),
