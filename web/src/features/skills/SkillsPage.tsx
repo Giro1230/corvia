@@ -224,6 +224,11 @@ function SkillEditor({ initial }: { initial?: Draft }) {
   )
 }
 
+/** The preview opens below a long result list, so bring it into view. */
+const reveal = (el: HTMLElement | null) => {
+  el?.scrollIntoView()
+}
+
 function Import() {
   const { base } = useWorkspace()
   const [url, setUrl] = useState('')
@@ -279,15 +284,19 @@ function Import() {
       </form>
       <GitHubSearch onPick={pick} busy={busy} />
       {error && <Callout tone="error">{error}</Callout>}
-      {preview && <SkillEditor key={preview.source ?? ''} initial={preview} />}
+      {preview && (
+        <div key={preview.source} ref={reveal} className="scroll-mt-4">
+          <SkillEditor initial={preview} />
+        </div>
+      )}
     </Page>
   )
 }
 
-type Hit = { repo: string; path?: string; url?: string; description: string | null; stars?: number }
+type Hit = { repo: string; skill?: string; installs?: number; path?: string; url?: string; description: string | null; stars?: number }
 
-/** Finds skills on GitHub through the server: SKILL.md files when the server has a GitHub token,
- *  otherwise repositories, whose SKILL.md files are listed on request. Picking one previews it. */
+/** Finds skills through the server: by name in the skills.sh directory, or on GitHub if that fails.
+ *  Picking one previews it; when its file isn't obvious, the repository's SKILL.md files are listed. */
 function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: boolean }) {
   const { base } = useWorkspace()
   const [q, setQ] = useState('')
@@ -312,8 +321,12 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
     setInside(undefined)
     call<{ files: boolean; hits: Hit[] }>(`${base}/skills/search?q=${encodeURIComponent(q)}`, setResult)
   }
-  const open = (repo: string) =>
-    call<Hit[]>(`${base}/skills/search/files?repo=${encodeURIComponent(repo)}`, (files) => setInside({ repo, files }))
+  const open = ({ repo, skill = '' }: Hit) =>
+    call<Hit[]>(`${base}/skills/search/files?repo=${encodeURIComponent(repo)}&skill=${encodeURIComponent(skill)}`, (files) => {
+      const sure = skill && (files.length === 1 || files[0]?.path?.split('/').at(-2) === skill)
+      if (sure) onPick(files[0].url!)
+      else setInside({ repo, files })
+    })
 
   const fileRow = (h: Hit) => (
     <li key={h.url} className="flex items-center gap-3 px-4 py-2.5">
@@ -342,7 +355,7 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
         </Button>
       </form>
       {error && <Callout tone="error">{error}</Callout>}
-      {result && !result.files && !inside && (
+      {result && !result.files && !result.hits[0]?.skill && !inside && (
         <p className="text-xs text-muted-foreground">
           {t('repos_found')}
           <code>CORVIA_GITHUB_TOKEN</code>
@@ -368,20 +381,25 @@ function GitHubSearch({ onPick, busy }: { onPick: (url: string) => void; busy: b
             {result.files
               ? result.hits.map(fileRow)
               : result.hits.map((h) => (
-                  <li key={h.repo} className="flex items-center gap-3 px-4 py-2.5">
+                  <li key={`${h.repo}/${h.skill}`} className="flex items-center gap-3 px-4 py-2.5">
                     <span className="grid min-w-0 flex-1">
                       <span className="flex items-center gap-2">
-                        <span className="truncate font-medium">{h.repo}</span>
+                        <span className="truncate font-medium">{h.skill ?? h.repo}</span>
+                        {h.installs !== undefined && (
+                          <span className="shrink-0 text-xs text-muted-foreground">{t('installs', { n: h.installs.toLocaleString() })}</span>
+                        )}
                         {h.stars !== undefined && (
                           <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
                             <Star className="size-3" aria-label={t('stars')} /> {h.stars}
                           </span>
                         )}
                       </span>
-                      {h.description && <span className="truncate text-xs text-muted-foreground">{h.description}</span>}
+                      {(h.skill || h.description) && (
+                        <span className="truncate text-xs text-muted-foreground">{h.skill ? h.repo : h.description}</span>
+                      )}
                     </span>
-                    <Button type="button" size="xs" variant="outline" disabled={searching} onClick={() => open(h.repo)}>
-                      <FolderSearch /> {t('open')}
+                    <Button type="button" size="xs" variant="outline" disabled={searching || busy} onClick={() => open(h)}>
+                      {h.skill ? t('preview') : <><FolderSearch /> {t('open')}</>}
                     </Button>
                   </li>
                 ))}

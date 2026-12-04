@@ -162,7 +162,7 @@ corvia runner login https://corvia.example.com ABCD-EFGH
 |---|---|---|
 | `POSTGRES_PASSWORD` | `corvia` | DB 비밀번호. 처음 켜기 전에 바꿉니다 |
 | `CORVIA_COOKIE_SECURE` | `false` | HTTPS 뒤에서는 `true` |
-| `CORVIA_GITHUB_TOKEN` | (없음) | 스킬 화면의 GitHub 검색용. 공개 저장소만 읽는 fine-grained 토큰 권장 |
+| `CORVIA_GITHUB_TOKEN` | (없음) | 스킬 화면 검색(skills.sh, 안 되면 GitHub)의 GitHub 요청 한도를 늘림. 공개 저장소만 읽는 fine-grained 토큰 권장 |
 | `CORVIA_SETUP_TOKEN` | 무작위 | 첫 설정 토큰을 직접 지정 |
 | `CORVIA_DB_PORT` | `5433` | DB의 로컬 포트 |
 | `CORVIA_ADDR` | `127.0.0.1:3000` | 서버 주소 (Docker에서는 `0.0.0.0:3000`) |

@@ -162,7 +162,7 @@ corvia runner login https://corvia.example.com ABCD-EFGH
 |---|---|---|
 | `POSTGRES_PASSWORD` | `corvia` | データベースのパスワード。最初の起動前に変更 |
 | `CORVIA_COOKIE_SECURE` | `false` | HTTPS の後ろでは `true` |
-| `CORVIA_GITHUB_TOKEN` | （なし） | スキル画面の GitHub 検索用。公開リポジトリだけを読める fine-grained トークンで十分 |
+| `CORVIA_GITHUB_TOKEN` | （なし） | スキル画面の検索（skills.sh、次に GitHub）で GitHub のリクエスト上限を上げる。公開リポジトリだけを読める fine-grained トークンで十分 |
 | `CORVIA_SETUP_TOKEN` | ランダム | 初回セットアップのトークンを固定 |
 | `CORVIA_DB_PORT` | `5433` | データベースのローカルポート |
 | `CORVIA_ADDR` | `127.0.0.1:3000` | サーバーのアドレス（Docker では `0.0.0.0:3000`） |

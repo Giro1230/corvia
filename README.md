@@ -162,7 +162,7 @@ Every value is explained in [`.env.example`](.env.example).
 |---|---|---|
 | `POSTGRES_PASSWORD` | `corvia` | Database password. Change it before the first start |
 | `CORVIA_COOKIE_SECURE` | `false` | `true` behind HTTPS |
-| `CORVIA_GITHUB_TOKEN` | (none) | For GitHub search on the Skills page. A fine-grained token reading public repositories only is enough |
+| `CORVIA_GITHUB_TOKEN` | (none) | Raises GitHub's request limit for skill search (skills.sh, then GitHub) on the Skills page. A fine-grained token reading public repositories only is enough |
 | `CORVIA_SETUP_TOKEN` | random | Fix the first-run setup token |
 | `CORVIA_DB_PORT` | `5433` | Local port of the database |
 | `CORVIA_ADDR` | `127.0.0.1:3000` | Server address (`0.0.0.0:3000` in Docker) |

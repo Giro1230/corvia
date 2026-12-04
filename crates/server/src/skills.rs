@@ -362,11 +362,15 @@ async fn import(_m: Member, Json(req): Json<ImportReq>) -> Result<Json<Preview>,
     }))
 }
 
-/// A search result: a SKILL.md file (`path`, `url` to import), or, without a token, a repository
-/// to look inside (`repo_files`).
-#[derive(Serialize, Debug, PartialEq)]
+/// A search result: a skill by name or a whole repository (look inside with `repo_files`), or a
+/// SKILL.md file (`path`, `url` to import).
+#[derive(Serialize, Debug, Default, PartialEq)]
 struct Hit {
     repo: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installs: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -384,6 +388,9 @@ struct SearchQ {
 #[derive(Deserialize)]
 struct RepoQ {
     repo: String,
+    /// The skill looked for: the likeliest files come first.
+    #[serde(default)]
+    skill: String,
 }
 
 /// `owner/name` as GitHub allows it; it becomes part of an api.github.com path.
@@ -404,6 +411,14 @@ fn repo_ok(repo: &str) -> bool {
 /// `CORVIA_GITHUB_TOKEN`, when the server has it, lifts the request limits and allows code search.
 /// The token may reach private repositories, so every caller keeps only public results.
 async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
+    get_json(&format!("https://api.github.com{path}"), query, token()).await
+}
+
+async fn get_json(
+    url: &str,
+    query: &[(&str, &str)],
+    token: Option<String>,
+) -> Result<Value, ApiError> {
     let bad = |m: String| ApiError(StatusCode::BAD_GATEWAY, m);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -416,9 +431,9 @@ async fn github(path: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
         .map(|(k, v)| format!("{k}={}", encode(v)))
         .collect();
     let mut req = client
-        .get(format!("https://api.github.com{path}?{}", query.join("&")))
+        .get(format!("{url}?{}", query.join("&")))
         .header("Accept", "application/vnd.github+json");
-    if let Some(t) = token() {
+    if let Some(t) = token {
         req = req.bearer_auth(t);
     }
     let mut res = req.send().await.map_err(|e| {
@@ -471,8 +486,8 @@ fn token() -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-/// Search GitHub for skills: SKILL.md files when the server has a token (code search needs
-/// one), otherwise repositories.
+/// Search the public skills.sh directory. If it fails or finds nothing, search GitHub: SKILL.md
+/// files when the server has a token (code search needs one), otherwise repositories.
 async fn search(_m: Member, Query(q): Query<SearchQ>) -> Result<Json<Value>, ApiError> {
     let q = q.q.trim();
     if q.is_empty() || q.chars().count() > 100 {
@@ -484,6 +499,17 @@ async fn search(_m: Member, Query(q): Query<SearchQ>) -> Result<Json<Value>, Api
                 "検索語は1〜100文字にしてください"
             ),
         ));
+    }
+    // never with the GitHub token: this is another host
+    let found = get_json(
+        "https://skills.sh/api/search",
+        &[("q", q), ("limit", "20")],
+        None,
+    )
+    .await;
+    let hits = found.map(|v| directory_hits(&v)).unwrap_or_default();
+    if !hits.is_empty() {
+        return Ok(Json(serde_json::json!({ "files": false, "hits": hits })));
     }
     let code = token().is_some();
     let hits = if code {
@@ -521,8 +547,10 @@ async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>
         ));
     }
     // the server's token may see private repositories; members only get public ones
-    let info = github(&format!("/repos/{}", q.repo), &[]).await?;
-    if info["private"] != Value::Bool(false) {
+    // (without a token there is nothing to check, and each request counts towards a low limit)
+    if token().is_some()
+        && github(&format!("/repos/{}", q.repo), &[]).await?["private"] != Value::Bool(false)
+    {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             &tr!(
@@ -537,7 +565,27 @@ async fn repo_files(_m: Member, Query(q): Query<RepoQ>) -> Result<Json<Vec<Hit>>
         &[("recursive", "1")],
     )
     .await?;
-    Ok(Json(tree_hits(&q.repo, &v)))
+    Ok(Json(tree_hits(&q.repo, &q.skill, &v)))
+}
+
+fn directory_hits(v: &Value) -> Vec<Hit> {
+    let items = v["skills"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    items
+        .iter()
+        .filter(|i| i["isDuplicate"] != Value::Bool(true))
+        .filter_map(|i| {
+            Some(Hit {
+                // some entries live on other sites; only GitHub can be imported
+                repo: i["source"].as_str().filter(|r| repo_ok(r))?.into(),
+                skill: Some(i["skillId"].as_str()?.into()),
+                installs: i["installs"].as_u64(),
+                ..Hit::default()
+            })
+        })
+        .collect()
 }
 
 fn code_hits(v: &Value) -> Vec<Hit> {
@@ -553,7 +601,7 @@ fn code_hits(v: &Value) -> Vec<Hit> {
                 path: i["path"].as_str().map(Into::into),
                 url: Some(url.into()),
                 description: i["repository"]["description"].as_str().map(Into::into),
-                stars: None,
+                ..Hit::default()
             })
         })
         .collect()
@@ -568,21 +616,30 @@ fn repo_hits(v: &Value) -> Vec<Hit> {
             let repo = i["full_name"].as_str().filter(|r| repo_ok(r))?;
             Some(Hit {
                 repo: repo.into(),
-                path: None,
-                url: None,
                 description: i["description"].as_str().map(Into::into),
                 stars: i["stargazers_count"].as_u64(),
+                ..Hit::default()
             })
         })
         .collect()
 }
 
-fn tree_hits(repo: &str, v: &Value) -> Vec<Hit> {
+fn tree_hits(repo: &str, skill: &str, v: &Value) -> Vec<Hit> {
     let items = v["tree"].as_array().map(Vec::as_slice).unwrap_or_default();
-    items
+    let mut paths: Vec<&str> = items
         .iter()
         .filter_map(|i| i["path"].as_str())
         .filter(|p| *p == "SKILL.md" || p.ends_with("/SKILL.md"))
+        .collect();
+    // the folder is usually the skill's name, or the name without a prefix
+    // (vercel-react-best-practices is in react-best-practices/)
+    paths.sort_by_key(|p| match p.rsplit('/').nth(1) {
+        Some(dir) if dir == skill => 0,
+        Some(dir) if skill.ends_with(&format!("-{dir}")) => 1,
+        _ => 2,
+    });
+    paths
+        .into_iter()
         .filter_map(|p| {
             let url = format!("https://github.com/{repo}/blob/HEAD/{p}");
             raw_url(&url).ok()?;
@@ -590,8 +647,7 @@ fn tree_hits(repo: &str, v: &Value) -> Vec<Hit> {
                 repo: repo.into(),
                 path: Some(p.into()),
                 url: Some(url),
-                description: None,
-                stars: None,
+                ..Hit::default()
             })
         })
         .take(100)
@@ -615,7 +671,7 @@ pub async fn bodies(
 
 #[cfg(test)]
 mod tests {
-    use super::{code_hits, raw_url, repo_hits, repo_ok, tree_hits};
+    use super::{code_hits, directory_hits, raw_url, repo_hits, repo_ok, tree_hits};
 
     #[test]
     fn github_search_results() {
@@ -641,7 +697,7 @@ mod tests {
         let tree = serde_json::json!({"tree": [
             {"path": "README.md"}, {"path": "SKILL.md"}, {"path": "a/b/SKILL.md"}, {"path": "bad name/SKILL.md"}
         ]});
-        let files: Vec<_> = tree_hits("acme/skills", &tree)
+        let files: Vec<_> = tree_hits("acme/skills", "", &tree)
             .into_iter()
             .map(|h| h.url.unwrap())
             .collect();
@@ -652,6 +708,16 @@ mod tests {
                 "https://github.com/acme/skills/blob/HEAD/a/b/SKILL.md"
             ]
         );
+        let first = &tree_hits("acme/skills", "acme-b", &tree)[0];
+        assert_eq!(first.path.as_deref(), Some("a/b/SKILL.md"));
+        let dir = serde_json::json!({"skills": [
+            {"source": "acme/skills", "skillId": "tdd", "installs": 5},
+            {"source": "copy/skills", "skillId": "tdd", "isDuplicate": true},
+            {"source": "example.com", "skillId": "x"}
+        ]});
+        let dir = directory_hits(&dir);
+        assert_eq!(dir.len(), 1);
+        assert_eq!(dir[0].skill.as_deref(), Some("tdd"));
         let repos = serde_json::json!({"items": [
             {"full_name": "acme/skills", "stargazers_count": 7, "private": false},
             {"full_name": "../x", "private": false},
