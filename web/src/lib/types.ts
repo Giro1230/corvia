@@ -21,7 +21,7 @@ export type Runner = {
   name: string
   online: boolean
   last_seen: number | null
-  info: { clis?: { name: string; version: string }[]; skills?: unknown[]; version?: string; projects?: { name: string; path: string; branch: string }[] }
+  info: { clis?: { name: string; version: string; models?: string[] }[]; skills?: unknown[]; version?: string; projects?: { name: string; path: string; branch: string }[] }
 }
 export type Status =
   | 'queued'

@@ -5,6 +5,7 @@ import { useWorkspace } from '@/app/workspace'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { Callout } from '@/components/Callout'
 import { Confirm } from '@/components/Confirm'
+import { ModelInput } from '@/components/ModelInput'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -104,7 +105,7 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Field id="cli" label="CLI">
-          <Select value={a.cli} onValueChange={(cli) => set({ cli })}>
+          <Select value={a.cli} onValueChange={(cli) => set({ cli, model: null })}>
             <SelectTrigger id="cli" className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -119,7 +120,7 @@ export function AgentEditor({ initial }: { initial?: Agent }) {
           </Select>
         </Field>
         <Field id="model" label={t('model')} hint={t('modelHint')}>
-          <Input id="model" placeholder={t('modelPlaceholder')} value={a.model ?? ''} onChange={(e) => set({ model: e.target.value || null })} />
+          <ModelInput cli={a.cli} id="model" placeholder={t('modelPlaceholder')} value={a.model ?? ''} onChange={(e) => set({ model: e.target.value || null })} />
         </Field>
         <Field id="timeout" label={t('timeoutSecs')} hint="10~3600">
           <Input

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct CliInfo {
     pub name: String,
     pub version: String,
+    /// Model names this CLI accepts; empty when it can't tell (or from an older runner).
+    #[serde(default)]
+    pub models: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

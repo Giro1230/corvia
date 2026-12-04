@@ -2,9 +2,9 @@ import { CornerDownLeft, SlidersHorizontal } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useWorkspace } from '@/app/workspace'
+import { ModelInput } from '@/components/ModelInput'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useAgents } from '@/features/team/api'
 import type { Override } from '@/lib/types'
@@ -129,7 +129,8 @@ export function Composer() {
                   ))}
                 </SelectContent>
               </Select>
-              <Input
+              <ModelInput
+                cli={overrides[a.name]?.cli ?? a.cli}
                 aria-label={t('agentModel', { name: a.name })}
                 className="h-8"
                 placeholder={overrides[a.name]?.cli ? t('cliDefaultModel') : (a.model ?? t('cliDefaultModel'))}

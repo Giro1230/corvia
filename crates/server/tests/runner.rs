@@ -103,6 +103,7 @@ async fn pair_dispatch_and_report(db: PgPool) {
     let clis = vec![CliInfo {
         name: "claude".into(),
         version: "1".into(),
+        models: vec![],
     }];
     send(
         &mut runner,
@@ -283,6 +284,7 @@ async fn project_review_and_apply(db: PgPool) {
         clis: vec![CliInfo {
             name: "claude".into(),
             version: "1".into(),
+            models: vec![],
         }],
         skills: vec![],
         projects: vec![project],
@@ -501,6 +503,7 @@ async fn rerun_and_cancel(db: PgPool) {
     let clis = vec![CliInfo {
         name: "claude".into(),
         version: "1".into(),
+        models: vec![],
     }];
     send(
         &mut runner,
@@ -628,6 +631,7 @@ async fn start_with_runner(
     let clis = vec![CliInfo {
         name: "claude".into(),
         version: "1".into(),
+        models: vec![],
     }];
     send(
         &mut runner,

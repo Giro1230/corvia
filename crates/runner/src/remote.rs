@@ -336,6 +336,8 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
 
     let clis = scan::clis().await;
     let skills = scan::skills(&home());
+    // all at once: the server waits 30s for the hello
+    let models = futures_util::future::join_all(clis.iter().map(|(c, _)| scan::models(c))).await;
     println!(
         "connected to {} — clis: {}",
         cfg.server,
@@ -368,9 +370,11 @@ async fn session(cfg: &Config) -> Result<(), (bool, String)> {
         version: env!("CARGO_PKG_VERSION").into(),
         clis: clis
             .iter()
-            .map(|(n, v)| CliInfo {
+            .zip(models)
+            .map(|((n, v), models)| CliInfo {
                 name: n.to_string(),
                 version: v.clone(),
+                models,
             })
             .collect(),
         skills: skills

@@ -38,6 +38,37 @@ pub async fn clis() -> Vec<(&'static str, String)> {
     found
 }
 
+/// Model names each CLI takes for `--model`, as the signed-in account sees them.
+/// Empty when the CLI can't list them: the field stays free text, so nothing breaks.
+pub async fn models(cli: &str) -> Vec<String> {
+    let args: &[&str] = match cli {
+        // no list command; these aliases always mean the newest model of each family
+        "claude" => return ["opus", "sonnet", "haiku", "fable"].map(Into::into).into(),
+        "codex" => &["debug", "models"],
+        "agy" => &["models"],
+        _ => return vec![],
+    };
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let out = exec::run(cli, &args, Duration::from_secs(10), None).await;
+    parse_models(cli, &out.unwrap_or_default())
+}
+
+fn parse_models(cli: &str, out: &str) -> Vec<String> {
+    if cli == "codex" {
+        let v: serde_json::Value = serde_json::from_str(out).unwrap_or_default();
+        let all = v["models"].as_array().into_iter().flatten();
+        all.filter(|m| m["visibility"] == "list")
+            .filter_map(|m| m["slug"].as_str().map(Into::into))
+            .collect()
+    } else {
+        // agy: "id<TAB>Display name"
+        out.lines()
+            .filter_map(|l| l.split_once('\t'))
+            .map(|(id, _)| id.trim().to_string())
+            .collect()
+    }
+}
+
 pub fn skills(home: &Path) -> Vec<Skill> {
     let mut out = vec![];
     for (cli, rel) in SKILL_DIRS {
@@ -84,6 +115,16 @@ fn find_skill_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn model_lists() {
+        let codex =
+            r#"{"models":[{"slug":"a","visibility":"list"},{"slug":"b","visibility":"hide"}]}"#;
+        assert_eq!(super::parse_models("codex", codex), ["a"]);
+        assert!(super::parse_models("codex", "unknown command").is_empty());
+        let agy = "Fetching available models...\nx-high\tX (High)\nx-low\tX (Low)";
+        assert_eq!(super::parse_models("agy", agy), ["x-high", "x-low"]);
+    }
+
     #[test]
     fn finds_nested_skills() {
         let home = std::env::temp_dir().join(format!("corvia-scan-{}", std::process::id()));
